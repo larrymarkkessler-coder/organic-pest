@@ -201,6 +201,14 @@
       .catch(function () { _sitesAsking = false; });
   }
 
+  // every photo id a report state holds: CARs, follow-ups and (Larry, 29/11/2026) the stations themselves
+  function stPhotoIds(st) {
+    if (!st) return [];
+    return (st.cars || []).map(function (c) { return c.photoId; })
+      .concat(Object.keys(st.followUps || {}).map(function (k) { return (st.followUps[k] || {}).photoId; }))
+      .concat(Object.keys(st.devices || {}).map(function (k) { return (st.devices[k] || {}).photoId; }))
+      .filter(function (x) { return x; });
+  }
   // ── state for the report being filled in (kept on the phone per report number) ──
   function blankState() { return {customer: "", siteCode: "", devices: {}, cars: [], followUps: {}}; }
   function saveState() { if (S.st && S.rno) lsSet(LS_STATE + S.rno, S.st); try { if (window.draftSchedule) window.draftSchedule(); } catch (e) {} }
@@ -210,8 +218,7 @@
     st.customer = custName();
     S.st = st;
     // photos come back from the phone's photo store
-    var want = st.cars.map(function (c) { return c.photoId; }).concat(Object.keys(st.followUps || {}).map(function (k) { return (st.followUps[k] || {}).photoId; }))
-      .filter(function (x) { return x && !S.photos[x]; });
+    var want = stPhotoIds(st).filter(function (x) { return !S.photos[x]; });
     if (want.length && window.photoAll) window.photoAll(function (all) {
       all.forEach(function (r) { if (want.indexOf(r.id) >= 0) S.photos[r.id] = r.data; });
       render();
@@ -369,7 +376,7 @@
     h += "<table style=\"width:100%;border-collapse:collapse\" id=\"st-list\">";
     devs.forEach(function (d) {
       var s = devState(d.id), car = s && s.carLocalId ? carByLocal(s.carLocalId) : null, chip;
-      if (s && s.status === "ok") chip = "<span style=\"color:#1a5c38;font-weight:bold\">✔ OK</span>" + (s.scanned ? "" : " <span style=\"color:#a06000\">(not scanned)</span>");
+      if (s && s.status === "ok") chip = "<span style=\"color:#1a5c38;font-weight:bold\">✔ OK</span>" + (s.photoId ? " 📷" : "") + (s.scanned ? "" : " <span style=\"color:#a06000\">(not scanned)</span>");
       else if (s && s.status === "car") chip = "<span style=\"color:#b00020;font-weight:bold\">⚠ " + esc(car && car.carNo ? car.carNo : "CAR") + "</span>" + (s.scanned ? "" : " <span style=\"color:#a06000\">(" + esc(s.reason || "not scanned") + ")</span>");
       else chip = "<span style=\"color:#7a5600\">Not done</span>";
       h += "<tr data-dev=\"" + esc(d.id) + "\" style=\"border-top:1px solid #dbe9e0\">" +
@@ -697,16 +704,37 @@
     var body = m.querySelector(".pm-body");
     body.innerHTML = "<div style=\"font-size:13px;margin-bottom:8px\"><b>" + esc(d.type) + "</b>" + (d.location ? "<br>" + esc(d.location) : "") +
       "<div style=\"color:" + (scan.scanned ? "#1a5c38" : "#a06000") + ";font-size:12px;margin-top:3px\">" + (scan.scanned ? "✔ Label scanned " + esc(scan.scannedAt) : "Not scanned: " + esc(scan.reason)) + "</div></div>" +
+      "<div style=\"display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px\">" +
+      "<button type=\"button\" class=\"st-r-cam\" style=\"background:none;border:1px solid #1a5c38;color:#1a5c38;border-radius:5px;padding:7px 10px;font-weight:bold\">📷 Add photo</button>" +
+      "<span style=\"font-size:11px;color:#666\">optional - goes on the report</span>" +
+      "<input type=\"file\" accept=\"image/*\" capture=\"environment\" class=\"st-r-file\" style=\"display:none\"><span class=\"st-r-th\"></span></div>" +
       "<button type=\"button\" class=\"st-r-ok\" style=\"display:block;width:100%;background:#1a5c38;color:#fff;border:none;border-radius:6px;padding:12px;font-weight:bold;font-size:14px;margin-bottom:8px\">✔ " + esc(ok) + "</button>" +
       "<button type=\"button\" class=\"st-r-car\" style=\"display:block;width:100%;background:#b00020;color:#fff;border:none;border-radius:6px;padding:12px;font-weight:bold;font-size:14px;margin-bottom:8px\">⚠ Fault found - raise a CAR</button>" +
       "<div class=\"modal-btns\"><button class=\"modal-btn cancel st-x\">Cancel</button></div>";
     body.querySelector(".st-x").onclick = function () { closeModal(m); };
+    // an optional photo of the station after servicing (Larry, 29/11/2026) - kept in the photo store,
+    // printed on the report; on a fault it becomes the CAR's photo, so it is not taken twice
+    var photoId = "";
+    function rThumb() {
+      var t = body.querySelector(".st-r-th"), data = photoId ? S.photos[photoId] : "";
+      t.innerHTML = data ? "<img src=\"" + data + "\" style=\"height:46px;border:1px solid #b9d6c2;border-radius:3px;vertical-align:middle\"> <span style=\"font-size:11px;color:#1a5c38\">✔ photo</span>" : "";
+    }
+    function rGot(rec) { if (!rec) return; S.photos[rec.id] = rec.data; photoId = rec.id; rThumb(); }
+    body.querySelector(".st-r-cam").onclick = function () {
+      if (window.camOpen) { window.camOpen(function (rec) { rGot(rec); }, function () { if (window.photoFixRequest) window.photoFixRequest(); body.querySelector(".st-r-file").click(); }); toTop("cam-modal"); }
+      else body.querySelector(".st-r-file").click();
+    };
+    body.querySelector(".st-r-file").onchange = function () {
+      var fl = this.files && this.files[0];
+      if (fl && window.shrinkImage) window.shrinkImage(fl, function (rec) { rGot(rec); });
+      this.value = "";
+    };
     body.querySelector(".st-r-ok").onclick = function () {
-      S.st.devices[d.id] = {status: "ok", result: ok, scanned: !!scan.scanned, scannedAt: scan.scannedAt || "", reason: scan.reason || ""};
+      S.st.devices[d.id] = {status: "ok", result: ok, scanned: !!scan.scanned, scannedAt: scan.scannedAt || "", reason: scan.reason || "", photoId: photoId};
       saveState(); closeModal(m); render();
     };
     body.querySelector(".st-r-car").onclick = function () {
-      closeModal(m); carForm(d, {pestType: pest, location: d.location}, scan);
+      closeModal(m); carForm(d, {pestType: pest, location: d.location, photoId: photoId}, scan);
     };
     m.classList.add("show");
   }
@@ -1064,7 +1092,9 @@
       var s = devState(d.id) || {}, c = s.carLocalId ? carByLocal(s.carLocalId) : null;
       return {id: d.id, type: d.type, location: d.location, status: s.status || "", result: s.result || "",
               scanned: !!s.scanned, scannedAt: s.scannedAt || "", reason: s.reason || "",
-              carLocalId: s.carLocalId || "", carNo: c ? c.carNo || "" : ""};
+              carLocalId: s.carLocalId || "", carNo: c ? c.carNo || "" : "",
+              observation: c ? c.observation || "" : "", correction: c ? c.correction || "" : "",
+              photoId: s.photoId || "", photo: s.photoId ? S.photos[s.photoId] || "" : ""};
     });
     var cars = S.st.cars.map(function (c) {
       return {localId: c.localId, carNo: c.carNo || "", deviceId: c.deviceId || "", pestType: c.pestType, observation: c.observation,
@@ -1094,12 +1124,14 @@
     var c = JSON.parse(JSON.stringify(d));
     c.stationCheck.cars.forEach(function (x) { if (x.photoId) x.photo = ""; });
     (c.stationCheck.followUps || []).forEach(function (x) { if (x.photoId) x.photo = ""; });
+    (c.stationCheck.devices || []).forEach(function (x) { if (x.photoId) x.photo = ""; });
     return c;
   }
   function fill(d, cb) {
     var cars = d && d.stationCheck && Array.isArray(d.stationCheck.cars) ? d.stationCheck.cars : [];
     var fus = d && d.stationCheck && Array.isArray(d.stationCheck.followUps) ? d.stationCheck.followUps : [];
-    var want = cars.concat(fus).filter(function (x) { return x.photoId && !x.photo; });
+    var devs = d && d.stationCheck && Array.isArray(d.stationCheck.devices) ? d.stationCheck.devices : [];
+    var want = cars.concat(fus, devs).filter(function (x) { return x.photoId && !x.photo; });
     if (!want.length || !window.photoAll) { cb(d); return; }
     var called = false, t = setTimeout(function () { if (!called) { called = true; cb(d); } }, 6000);
     window.photoAll(function (all) {
@@ -1111,8 +1143,7 @@
   }
   function onSaved(d) {
     try {
-      var ids = S.st ? S.st.cars.map(function (c) { return c.photoId; }).concat(Object.keys(S.st.followUps).map(function (k) { return (S.st.followUps[k] || {}).photoId; }))
-        .filter(function (x) { return x; }) : [];
+      var ids = stPhotoIds(S.st);
       if (ids.length && window.photoMarkUsed) window.photoMarkUsed(ids, d.reportNo);
     } catch (e) {}
     lsDel(LS_STATE + (d && d.reportNo));
@@ -1152,26 +1183,93 @@
     var newOpen = (sc.cars || []).filter(function (c) { return c.status === "Open"; }).length;
     line("On site: " + sc.onSite + "    Serviced: " + sc.done + " (" + scanned + " scanned, " + (sc.done - scanned) + " not scanned)    CARs raised: " +
       (sc.cars || []).length + " (" + newOpen + " open)    Open CARs after this visit: " + (sc.openAfter || 0), true, 8.5);
-    y += 2;
-    var cols = [["Device", 0.09], ["Type", 0.22], ["Location", 0.21], ["Result", 0.26], ["Scanned", 0.12], ["CAR", 0.10]];
+    // ── summary of the results (Larry, 29/11/2026): what was found, by result and by type of device ──
+    var photos = [];          // every photo taken at this service, numbered P1, P2 ... in the table
+    sc.devices.forEach(function (x) {
+      var src = x.photo || "";
+      if (!src && x.carLocalId) (sc.cars || []).forEach(function (c) { if (c.localId === x.carLocalId && c.photo) src = c.photo; });
+      if (src) { photos.push({src: src, dev: x}); x._pref = "P" + photos.length; }
+    });
+    (sc.cars || []).forEach(function (c) {
+      if (!c.photo || photos.some(function (p) { return p.src === c.photo; })) return;
+      photos.push({src: c.photo, car: c}); c._pref = "P" + photos.length;
+    });
+    var byRes = {}, byType = {}, notScanned = {};
+    sc.devices.forEach(function (x) {
+      var r = x.status === "ok" ? (x.result || "OK") : x.status === "car" ? (x.observation || x.result || "Fault") : "NOT DONE";
+      byRes[r] = (byRes[r] || 0) + 1;
+      var t = byType[x.type] = byType[x.type] || {n: 0, ok: 0, fault: 0, notDone: 0};
+      t.n++; if (x.status === "ok") t.ok++; else if (x.status === "car") t.fault++; else t.notDone++;
+      if (x.status && !x.scanned) notScanned[x.reason || "not given"] = (notScanned[x.reason || "not given"] || 0) + 1;
+    });
+    y += 2; line("Summary of results", true, 8.5);
+    Object.keys(byRes).sort(function (a, b) { return /^OK/.test(b) - /^OK/.test(a) || byRes[b] - byRes[a]; }).forEach(function (r) {
+      line("   " + r + ": " + byRes[r]);
+    });
+    if (Object.keys(notScanned).length)
+      line("   Not scanned: " + Object.keys(notScanned).map(function (r) { return r + " " + notScanned[r]; }).join(", "));
+    y += 1; line("By type of device", true, 8.5);
+    Object.keys(byType).forEach(function (t) {
+      var o = byType[t];
+      line("   " + t + ": " + o.n + " on site - " + o.ok + " OK, " + o.fault + " fault" + (o.fault === 1 ? "" : "s") + (o.notDone ? ", " + o.notDone + " not done" : ""));
+    });
+    if (photos.length) line("Photos taken at this service: " + photos.length + " (P1-P" + photos.length + ", on the photo pages)", false, 8);
+    y += 3;
+    // ── one row per device, the full result as recorded at the time of service ──
+    var cols = [["Device", 0.07], ["Type", 0.16], ["Location", 0.15], ["Result", 0.24], ["Correction actioned", 0.19], ["Scanned", 0.09], ["CAR", 0.04], ["Photo", 0.06]];
     function row(vals, hdr) {
-      var x = M, h = 5.2;
-      if (hdr) { doc.setFillColor(240, 244, 241); doc.rect(M, y - 3.6, CW, h, "F"); }
       doc.setFont("helvetica", hdr ? "bold" : "normal"); doc.setFontSize(7);
-      vals.forEach(function (v, i) {
-        var w = CW * cols[i][1];
-        doc.text(doc.splitTextToSize(String(v || ""), w - 1.5)[0] || "", x + 1, y);
-        x += w;
+      var cells = vals.map(function (v, i) { return doc.splitTextToSize(String(v || ""), CW * cols[i][1] - 1.5); });
+      var lines = Math.max.apply(null, cells.map(function (c) { return Math.max(1, c.length); }));
+      var h = 2.2 + lines * 3;
+      if (!hdr && y + h > H - 12) { head("BAIT STATIONS & DEVICES (continued) - " + (data.reportNo || "")); row(cols.map(function (c) { return c[0]; }), true); doc.setFont("helvetica", "normal"); doc.setFontSize(7); }
+      if (hdr) { doc.setFillColor(240, 244, 241); doc.rect(M, y - 3.4, CW, h, "F"); }
+      var x = M;
+      cells.forEach(function (c, i) {
+        if (!hdr && i === 3 && /^(OK|Clear)/.test(c[0] || "")) doc.setTextColor(26, 92, 56);
+        else if (!hdr && i === 3) doc.setTextColor(176, 0, 32);
+        doc.text(c, x + 1, y); doc.setTextColor(30, 30, 30);
+        x += CW * cols[i][1];
       });
-      doc.setDrawColor(221, 221, 216); doc.setLineWidth(0.2); doc.line(M, y + 1.6, M + CW, y + 1.6);
+      doc.setDrawColor(221, 221, 216); doc.setLineWidth(0.2); doc.line(M, y + h - 3.2, M + CW, y + h - 3.2);
       y += h;
     }
     row(cols.map(function (c) { return c[0]; }), true);
     sc.devices.forEach(function (x) {
-      if (y > H - 15) { head("BAIT STATIONS & DEVICES (continued) - " + (data.reportNo || "")); row(cols.map(function (c) { return c[0]; }), true); }
-      row([x.id, x.type, x.location, x.status === "ok" ? x.result : x.status === "car" ? x.result : "NOT DONE",
-           x.scanned ? (x.scannedAt || "Y").slice(-5) : "No" + (x.reason ? " - " + x.reason : ""), x.carNo || (x.status === "car" ? "pending" : "")]);
+      var res = x.status === "ok" ? x.result : x.status === "car" ? (x.observation || x.result || "Fault") : "NOT DONE";
+      row([x.id, x.type, x.location, res, x.status === "car" ? (x.correction || "") : "",
+           x.scanned ? (x.scannedAt || "Y").slice(-5) : (x.status ? "No - " + (x.reason || "") : ""),
+           x.carNo ? x.carNo.replace(/^CAR-0*/, "") : (x.status === "car" ? "pending" : ""), x._pref || ""]);
     });
+    var siteCars = (sc.cars || []).filter(function (c) { return !c.deviceId; });
+    if (siteCars.length) {
+      y += 3; line("CARs not on a device", true, 8.5);
+      siteCars.forEach(function (c) { line("   " + (c.carNo || "CAR") + " - " + c.pestType + " - " + c.observation + " - " + (c.correction || "") + (c.location ? " (" + c.location + ")" : "") + (c._pref ? " [" + c._pref + "]" : "")); });
+    }
+    // ── the photos, six to a page, each captioned with its device and result ──
+    if (photos.length) {
+      var per = 6, cw = (CW - 6) / 2, chh = 72;
+      photos.forEach(function (p, i) {
+        if (i % per === 0) head("PHOTOS TAKEN AT THIS SERVICE - " + (data.customer || "") + " - " + (data.reportNo || "") + (photos.length > per ? "  (" + (Math.floor(i / per) + 1) + "/" + Math.ceil(photos.length / per) + ")" : ""));
+        var k = i % per, cx = M + (k % 2) * (cw + 6), cy = y + Math.floor(k / 2) * (chh + 12);
+        var ratio = 0.75;
+        try { var ip = doc.getImageProperties(p.src); if (ip && ip.width && ip.height) ratio = ip.height / ip.width; } catch (e) {}
+        var pw = cw, ph = pw * ratio; if (ph > chh) { ph = chh; pw = ph / ratio; }
+        try { doc.addImage(p.src, "JPEG", cx, cy, pw, ph, undefined, "FAST"); } catch (e) {}
+        doc.setDrawColor(221, 221, 216); doc.rect(cx, cy, pw, ph);
+        var cap;
+        if (p.dev) {
+          var x = p.dev;
+          cap = "P" + (i + 1) + "  " + x.id + " - " + (x.status === "car" ? (x.observation || "Fault") + (x.carNo ? " (" + x.carNo + ")" : "") : (x.result || "OK")) +
+                (x.location ? " - " + x.location : "") + (x.scannedAt ? " - " + String(x.scannedAt).slice(-5) : "");
+        } else {
+          var c = p.car;
+          cap = "P" + (i + 1) + "  " + (c.carNo || "CAR") + " - " + c.observation + (c.location ? " - " + c.location : "");
+        }
+        doc.setFont("helvetica", "normal"); doc.setFontSize(7);
+        doc.text(doc.splitTextToSize(cap, cw)[0], cx, cy + ph + 3.5);
+      });
+    }
     }
     if ((sc.followUps || []).length) {
       y += 3; line("Follow-ups of open CARs", true, 8.5); y += 1;
