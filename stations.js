@@ -1185,14 +1185,12 @@
       (sc.cars || []).length + " (" + newOpen + " open)    Open CARs after this visit: " + (sc.openAfter || 0), true, 8.5);
     // ── summary of the results (Larry, 29/11/2026): what was found, by result and by type of device ──
     var photos = [];          // every photo taken at this service, numbered P1, P2 ... in the table
+    // CAR photos print on the CAR blocks; the photo pages hold the other station photos (Larry, 29/11/2026)
+    var carPhotoSrc = (sc.cars || []).map(function (c) { return c.photo; }).filter(function (x) { return x; });
     sc.devices.forEach(function (x) {
-      var src = x.photo || "";
-      if (!src && x.carLocalId) (sc.cars || []).forEach(function (c) { if (c.localId === x.carLocalId && c.photo) src = c.photo; });
-      if (src) { photos.push({src: src, dev: x}); x._pref = "P" + photos.length; }
-    });
-    (sc.cars || []).forEach(function (c) {
-      if (!c.photo || photos.some(function (p) { return p.src === c.photo; })) return;
-      photos.push({src: c.photo, car: c}); c._pref = "P" + photos.length;
+      var onCar = x.carLocalId && (sc.cars || []).some(function (c) { return c.localId === x.carLocalId && c.photo; });
+      if (onCar) { x._pref = "on CAR"; return; }
+      if (x.photo && carPhotoSrc.indexOf(x.photo) < 0) { photos.push({src: x.photo, dev: x}); x._pref = "P" + photos.length; }
     });
     var byRes = {}, byType = {}, notScanned = {};
     sc.devices.forEach(function (x) {
@@ -1213,7 +1211,9 @@
       var o = byType[t];
       line("   " + t + ": " + o.n + " on site - " + o.ok + " OK, " + o.fault + " fault" + (o.fault === 1 ? "" : "s") + (o.notDone ? ", " + o.notDone + " not done" : ""));
     });
-    if (photos.length) line("Photos taken at this service: " + photos.length + " (P1-P" + photos.length + ", on the photo pages)", false, 8);
+    var nCarPh = carPhotoSrc.length;
+    if (photos.length || nCarPh) line("Photos taken at this service: " + (photos.length + nCarPh) + (photos.length ? " - P1-P" + photos.length + " on the photo pages" : "") +
+      (nCarPh ? (photos.length ? ", " : " - ") + nCarPh + " on the CARs" : ""), false, 8);
     y += 3;
     // ── one row per device, the full result as recorded at the time of service ──
     var cols = [["Device", 0.07], ["Type", 0.16], ["Location", 0.15], ["Result", 0.24], ["Correction actioned", 0.19], ["Scanned", 0.09], ["CAR", 0.04], ["Photo", 0.06]];
@@ -1244,7 +1244,7 @@
     var siteCars = (sc.cars || []).filter(function (c) { return !c.deviceId; });
     if (siteCars.length) {
       y += 3; line("CARs not on a device", true, 8.5);
-      siteCars.forEach(function (c) { line("   " + (c.carNo || "CAR") + " - " + c.pestType + " - " + c.observation + " - " + (c.correction || "") + (c.location ? " (" + c.location + ")" : "") + (c._pref ? " [" + c._pref + "]" : "")); });
+      siteCars.forEach(function (c) { line("   " + (c.carNo || "CAR") + " - " + c.pestType + " - " + c.observation + " - " + (c.correction || "") + (c.location ? " (" + c.location + ")" : "")); });
     }
     // ── the photos, six to a page, each captioned with its device and result ──
     if (photos.length) {
@@ -1271,6 +1271,39 @@
       });
     }
     }
+    // ── CARs and follow-ups as compact blocks, up to four to a page, the photo smaller beside the
+    //    details (Larry, 29/11/2026: the customer should not page through a page per CAR) ──
+    var BLK_PH = 34;                                   // photo box, mm (was ~70% of the page width); 34 fits 6 CARs with portrait phone photos a page - full resolution kept, so it zooms
+    function block(title, flds, photo, hdr) {
+      doc.setFontSize(7.5);
+      var tw = CW - BLK_PH - 6, rows = flds.map(function (f) { return {k: f[0], v: doc.splitTextToSize(String(f[1] || "-"), tw - 34)}; });
+      var th = 5 + rows.reduce(function (n, r) { return n + Math.max(1, r.v.length) * 3.3; }, 0);
+      var pw = 0, ph = 0;
+      if (photo) {
+        var ratio = 0.75;
+        try { var ip = doc.getImageProperties(photo); if (ip && ip.width && ip.height) ratio = ip.height / ip.width; } catch (e) {}
+        pw = BLK_PH; ph = pw * ratio; if (ph > BLK_PH) { ph = BLK_PH; pw = ph / ratio; }
+      }
+      var h = Math.max(th, ph + 2) + 4;
+      if (y + h > H - 14) hdr();
+      doc.setDrawColor(200, 214, 204); doc.setLineWidth(0.3); doc.rect(M, y - 3.5, CW, h);
+      doc.setFillColor(240, 244, 241); doc.rect(M, y - 3.5, CW, 5, "F");
+      doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(26, 92, 56);
+      doc.text(title, M + 2, y); doc.setTextColor(30, 30, 30);
+      var ty = y + 5;
+      rows.forEach(function (r) {
+        doc.setFont("helvetica", "bold"); doc.setFontSize(7.5); doc.text(r.k + ":", M + 2, ty);
+        doc.setFont("helvetica", "normal"); doc.text(r.v, M + 36, ty);
+        ty += Math.max(1, r.v.length) * 3.3;
+      });
+      if (photo) {
+        var px = M + CW - pw - 2, py = y + 2;
+        try { doc.addImage(photo, "JPEG", px, py, pw, ph, undefined, "FAST"); } catch (e) {}
+        doc.setDrawColor(221, 221, 216); doc.rect(px, py, pw, ph);
+      }
+      y += h + 2;
+    }
+    var dd0 = String(data.date || "").split("-").reverse().join("/");
     if ((sc.followUps || []).length) {
       y += 3; line("Follow-ups of open CARs", true, 8.5); y += 1;
       sc.followUps.forEach(function (f) {
@@ -1279,38 +1312,34 @@
              (f.action ? "; correction actioned: " + f.action : "") + ".  Status: " + (f.status || "-") +
              (f.trial ? "  [TRIAL - recorded as " + String(f.date || "").split("-").reverse().join("/") + "]" : ""));
       });
+      var fuHead = function () { head("CAR FOLLOW-UP SHEETS - " + (data.customer || "") + " - " + (data.reportNo || "")); };
+      fuHead();
       sc.followUps.forEach(function (f) {
-        if (!f.photo) return;
-        head("CAR FOLLOW-UP " + f.carNo + " - VISIT No. " + (f.visitNo || "") + " - " + (data.reportNo || ""));
         var dd = String(f.date || data.date || "").split("-").reverse().join("/");
-        [["Customer", data.customer], ["Technician", data.techName], ["Date of follow-up", dd + (f.trial ? " (TRIAL)" : "")], ["Service report number", data.reportNo],
-         ["Equipment number", f.deviceId || "-"], ["Location", f.location || "-"], ["Pest type", f.pestType], ["CAR raised for", f.carObservation],
-         ["Found at this follow-up", f.observation], ["Correction actioned", f.action || "-"], ["Status", f.status]].forEach(function (r) {
-          doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.text(r[0] + ":", M, y);
-          doc.setFont("helvetica", "normal");
-          var ls = doc.splitTextToSize(String(r[1] || ""), CW - 45); doc.text(ls, M + 45, y); y += Math.max(1, ls.length) * 4.2;
-        });
-        pdfPhoto(f.photo);
+        block("CAR FOLLOW-UP " + f.carNo + " - VISIT No. " + (f.visitNo || ""),
+          [["Date of follow-up", dd + (f.trial ? " (TRIAL)" : "")], ["Equipment / location", (f.deviceId || "-") + (f.location ? " - " + f.location : "")],
+           ["Pest type", f.pestType], ["CAR raised for", f.carObservation], ["Found at this visit", f.observation],
+           ["Correction actioned", f.action || "-"], ["Status", f.status]], f.photo, fuHead);
       });
     }
-    (sc.cars || []).forEach(function (c) {
-      head("CORRECTIVE ACTION REPORT " + (c.carNo || "(number given on sync)") + " - " + (data.reportNo || ""));
-      var dd = String(data.date || "").split("-").reverse().join("/");
-      var flds = [["Customer", data.customer], ["Technician", data.techName], ["Date", dd], ["Service report number", data.reportNo],
-                  ["Equipment number", c.deviceId || "-"], ["Location", c.location], ["Pest type", c.pestType], ["Observation", c.observation],
-                  ["Correction actioned", c.correction], ["Party responsible", c.party], ["Details", c.details || "-"],
-                  ["Status", c.status === "Closed" ? "Closed - corrected on the day" : "Open - follow-up required"]];
-      if (c.whatsappAt) flds.push(["Site contact advised", "WhatsApp " + c.whatsappAt + (sc.contact ? " (" + sc.contact + ")" : "")]);
-      flds.forEach(function (f) {
-        doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.text(f[0] + ":", M, y);
-        doc.setFont("helvetica", "normal");
-        var ls = doc.splitTextToSize(String(f[1] || ""), CW - 45); doc.text(ls, M + 45, y); y += Math.max(1, ls.length) * 4.2;
+    if ((sc.cars || []).length) {
+      var carHead = function () { head("CARs RAISED AT THIS SERVICE - " + (data.customer || "") + " - " + (data.reportNo || "")); };
+      carHead();
+      line("Technician: " + (data.techName || "") + "    Date: " + dd0 + "    Service report number: " + (data.reportNo || ""), false, 8); y += 2;
+      sc.cars.forEach(function (c) {
+        var flds = [["Equipment / location", (c.deviceId || "-") + (c.location ? " - " + c.location : "")], ["Pest type", c.pestType],
+                    ["Observation", c.observation], ["Correction actioned", c.correction], ["Party responsible", c.party]];
+        if (c.details) flds.push(["Details", c.details]);
+        flds.push(["Status", c.status === "Closed" ? "Closed - corrected on the day" : "Open - follow-up required"]);
+        if (c.whatsappAt) flds.push(["Site contact advised", "WhatsApp " + c.whatsappAt + (sc.contact ? " (" + sc.contact + ")" : "")]);
+        block("CORRECTIVE ACTION REPORT " + (c.carNo || "(number given on sync)"), flds, c.photo, carHead);
       });
-      if (c.photo) pdfPhoto(c.photo);
-      y = Math.max(y, H - 24);
-      doc.setFont("helvetica", "normal"); doc.setFontSize(8);
-      doc.text("Customer - checked by: " + (data.custConfirm || "") + "        Signature: " + (data.signatureData && data.signatureData !== "UNSIGNED" ? "signed on the service report" : "") + "        Date: " + dd, M, y);
-    });
+    }
+    if ((sc.cars || []).length || (sc.followUps || []).length) {
+      if (y > H - 8) head("SIGN-OFF - " + (data.reportNo || ""));
+      y += 2; doc.setFont("helvetica", "normal"); doc.setFontSize(8);
+      doc.text("Customer - checked by: " + (data.custConfirm || "") + "        Signature: " + (data.signatureData && data.signatureData !== "UNSIGNED" ? "signed on the service report" : "") + "        Date: " + dd0, M, y);
+    }
   }
 
   window.ST = {active: active, errors: errors, payload: payload, onSaved: onSaved, pdfPages: pdfPages, lean: lean, fill: fill, _fuForm: function (no) { var c = carByNo(no); if (c) fuForm(c); },
