@@ -88,6 +88,8 @@ textarea{min-height:70px;resize:vertical}
 .qtot{display:flex;justify-content:space-between;font-weight:bold;font-size:15px;margin-top:8px}
 .btn.wa.done{background:#fff;color:#128c4a;border:2px solid #25d366}
 .step{font-size:13px;font-weight:bold;color:var(--g);margin-top:14px}
+.mv{background:#fff;border:1px solid var(--g);color:var(--g);border-radius:6px;padding:3px 10px;font-size:12px;font-weight:bold;cursor:pointer}.mv.on{background:var(--g);color:#fff}
+.mvrow td{background:#f4faf6}.mvf{padding:6px 2px}.mvg{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.mvg label{flex:1;min-width:140px;font-size:12px}
 .wa-alt{font-size:12px;color:var(--mut);margin:4px 0 2px}.lnk{background:none;border:0;padding:0;font:inherit;color:#128c4a;text-decoration:underline;cursor:pointer}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .seg button{padding:12px;border:1px solid #c9d6ce;border-radius:6px;background:#fff;font-size:15px;color:var(--tx);cursor:pointer}
@@ -349,19 +351,82 @@ function renderDayList(){
   if(!key){box.className="day";box.innerHTML=warn+"<div class='hint'>Pick a technician to see their jobs on "+wd(date)+" "+dmy(date)+".</div>";return;}
   if(!plannerOk){box.className="day";box.innerHTML="<div class='hint'>Loading the planner...</div>";return;}
   var js=jobsOn(date,key).slice().sort(function(a,b){var ra=resTime(a),rb=resTime(b);return (ra||"99")<(rb||"99")?-1:1;});
-  var total=0,unknown=0,rows=js.map(function(j){
+  dayJobs=js;
+  var canMove=date>=isoOf(new Date());
+  var total=0,unknown=0,rows=js.map(function(j,i){
     var m=est(j);total+=m;if(!m)unknown++;
-    var isRes=isBooked(j),rt=resTime(j);
-    return "<tr class='"+(isRes?"res":"")+"'><td>"+esc(j.customer)+(rt?" ("+rt+")":"")+"</td><td class='t'>"+(m?hm(m)+(isRes?" est":""):"-")+"</td></tr>";
+    var isRes=isBooked(j),rt=resTime(j),open=mvKey===jobKey(j);
+    return "<tr class='"+(isRes?"res":"")+"'><td>"+esc(j.customer)+(rt?" ("+rt+")":"")+"</td><td class='t'>"+(m?hm(m)+(isRes?" est":""):"-")+"</td>"+
+      "<td class='t'>"+(canMove?"<button type='button' class='mv"+(open?" on":"")+"' onclick='mvToggle("+i+")'>"+(open?"Close":"Move")+"</button>":"")+"</td></tr>"+
+      (open?"<tr class='mvrow'><td colspan='3'>"+mvForm(j,i)+"</td></tr>":"");
   }).join("");
   var pct=Math.min(100,total/DAY_MIN*100),cls=total>DAY_MIN?"red":(total>DAY_MIN*0.8?"amb":"");
   box.className="day";
-  box.innerHTML=warn+"<label>"+esc(techName(key))+" - "+wd(date)+" "+dmy(date)+"</label>"+
+  box.innerHTML=warn+(mvDone?"<div id='mv-done'>"+mvDone+"</div>":"")+"<label>"+esc(techName(key))+" - "+wd(date)+" "+dmy(date)+"</label>"+
     (js.length?"<table>"+rows+"</table>":"<div class='hint'>Nothing on the planner yet.</div>")+
+    (js.length&&canMove?"<div class='hint'>Need to make room? Tap <b>Move</b> on a job to reschedule it - it moves on the live planner and the phones straight away.</div>":"")+
     "<div class='bar'><i class='"+cls+"' style='width:"+pct+"%'></i></div>"+
     "<div class='tot'><span>Booked "+hm(total)+" of 8h 00</span><span>"+(total>=DAY_MIN?"FULL":hm(DAY_MIN-total)+" free")+"</span></div>"+
     (unknown?"<div class='hint'>"+unknown+" job"+(unknown===1?" has":"s have")+" no time from last month - counted as 0.</div>":"")+
     "<div class='hint'>Times are last month's average time on site per customer.</div>";
+}
+
+// ── moving a job on the planner (Larry, 03/12/2026) ───────────────────
+// "Jobs often need to be rescheduled on the planner while the user is allocating
+// the new booking." Move only (no removing), anyone with the page. Apps Script
+// movePlannerJob changes the row in place on the live Planner (the phones see it
+// at once), keeps a booking's register in step and logs it on "Planner Moves";
+// the Dropbox live planner and SPDev pick it up within the hour. Jobs dated
+// before today cannot be moved. The technician(s) are told by WhatsApp from here.
+var dayJobs=[], mvKey="", mvDone="", mvBusy=false;
+function jobKey(j){return j.date+"|"+j.techKey+"|"+j.customer;}
+function mvToggle(i){var j=dayJobs[i];if(!j)return;mvKey=mvKey===jobKey(j)?"":jobKey(j);renderDayList();}
+function mvForm(j,i){
+  var today=isoOf(new Date());
+  return "<div class='mvf'><b>Move "+esc(j.customer)+"</b><span class='hint'> - now "+wd(j.date)+" "+dmy(j.date)+", "+esc(techName(j.techKey))+"</span>"+
+    "<div class='mvg'><label>New date<input type='date' id='mv-date' min='"+today+"' value='"+esc(j.date)+"'></label>"+
+    "<label>Technician<select id='mv-tech'>"+TECHS.map(function(t){return "<option value='"+t[0]+"'"+(t[0]===j.techKey?" selected":"")+">"+esc(t[1])+"</option>";}).join("")+"</select></label></div>"+
+    "<button type='button' class='btn' id='mv-go' onclick='mvGo("+i+")'>Move job</button><div id='mv-msg'></div></div>";
+}
+function bookerName(){return g("f-by").value==="OTHER"?g("f-by2").value.trim():g("f-by").value;}
+function mvGo(i){
+  var j=dayJobs[i],msg=g("mv-msg");if(!j||mvBusy)return;
+  var nd=g("mv-date").value,nk=g("mv-tech").value,by=bookerName(),today=isoOf(new Date());
+  if(!by){msg.innerHTML="<div class='msg err'>Pick your name under <b>Booked by</b> first - every move records who made it.</div>";return;}
+  if(!nd||nd<today){msg.innerHTML="<div class='msg err'>Pick today or a later date.</div>";return;}
+  if(nd===j.date&&nk===j.techKey){msg.innerHTML="<div class='msg err'>Choose a different date or technician.</div>";return;}
+  var dw=new Date(nd+"T12:00:00").getDay();
+  if((dw===0||dw===6)&&!confirm(wd(nd)+" "+dmy(nd)+" is a weekend. Move it there anyway?"))return;
+  if(j.date===today&&!confirm("This job is today. If it has already been done, do not move it. Move it?"))return;
+  var nn=techName(nk),old={date:j.date,key:j.techKey,name:techName(j.techKey)};
+  mvBusy=true;g("mv-go").disabled=true;g("mv-go").textContent="Moving...";
+  post({action:"movePlannerJob",date:j.date,techKey:j.techKey,customer:j.customer,newDate:nd,newTechKey:nk,newTechName:nn,movedBy:by,source:"Booking page"}).then(function(r){
+    if(!r||r.status!=="ok")throw new Error((r&&r.message)||"no answer");
+    j.date=nd;j.techKey=nk;j.techName=nn;mvKey="";
+    mvDone=mvMessage(j,old,{date:nd,key:nk,name:nn},by,r.bookingNo||"");
+    g("f-date").value=old.date;renderDay();
+  }).catch(function(e){
+    msg.innerHTML="<div class='msg err'>Not moved: "+esc(e.message)+"</div>";
+    if(g("mv-go")){g("mv-go").disabled=false;g("mv-go").textContent="Move job";}
+  }).then(function(){mvBusy=false;});
+}
+function mvSent(a){waGoing=Date.now();a.classList.add("done");a.innerHTML="&#10003; "+esc(a.getAttribute("data-done"));}
+function techCell(key){for(var i=0;i<TECHS.length;i++)if(TECHS[i][0]===key)return TECHS[i];return null;}
+function mvMessage(j,from,to,by,bno){
+  var rt=resTime(j);
+  var text="*Job moved"+(bno?" - "+bno:"")+"*\n"+
+    "Customer: "+j.customer+"\n"+
+    "Was: "+wd(from.date)+" "+dmy(from.date)+(rt?" at "+rt:"")+" ("+from.name+")\n"+
+    "Now: "+wd(to.date)+" "+dmy(to.date)+(rt?" at "+rt:"")+" ("+to.name+")\n"+
+    "Moved by: "+by+"\nIt is on the planner on the new day.";
+  var who=[to.key];if(from.key!==to.key)who.unshift(from.key);
+  var btns=who.map(function(k){var t=techCell(k);if(!t||!/\d{9}/.test(t[2].replace(/\D/g,"")))return "";
+    return "<a class='btn wa' href='"+waHref(waNumber(t[2]),text)+"'"+waTarget()+" data-done='Sent to "+esc(t[1])+"' onclick='mvSent(this)'>Tell "+esc(t[1])+" on WhatsApp</a>";}).join("")+
+    "<a class='btn wa' href='"+waHref("",text)+"'"+waTarget()+" data-done='Posted to the group' onclick='mvSent(this)'>Post to Group</a>";
+  waMsgs.move=text;
+  return "<div class='msg ok'><b>Moved</b> "+esc(j.customer)+" from "+wd(from.date)+" "+dmy(from.date)+" ("+esc(from.name)+") to "+wd(to.date)+" "+dmy(to.date)+" ("+esc(to.name)+"). It is on the live planner now.</div>"+
+    "<div class='msg warn'>Let the technician"+(who.length>1?"s":"")+" know - nothing is sent by itself.</div>"+btns+
+    "<div class='wa-alt'>WhatsApp did not open? <button type='button' class='lnk' onclick='waCopy(\"move\",this)'>Copy the message</button> · <button type='button' class='lnk' onclick='mvDone=\"\";renderDayList()'>Done - hide this</button></div>";
 }
 
 // ── booking ───────────────────────────────────────────────────────────
@@ -518,7 +583,7 @@ function waHref(no,text){
 function waTarget(){return IS_PHONE?"":" target='_blank' rel='noopener'";}
 function waSent(a){waGoing=Date.now();if(!a.classList.contains("done")){a.classList.add("done");waLeft=Math.max(0,waLeft-1);}a.innerHTML="&#10003; "+esc(a.getAttribute("data-done"));}
 function waCopy(k,btn){
-  var s=waMsgs[k]||"",ok=function(){btn.textContent="Copied - now paste it in WhatsApp";var a=g(k==="tech"?"wa-tech":"wa-group");if(a)waSent(a);};
+  var s=waMsgs[k]||"",ok=function(){btn.textContent="Copied - now paste it in WhatsApp";var a=k==="move"?null:g(k==="tech"?"wa-tech":"wa-group");if(a)waSent(a);};
   if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(ok,function(){waCopyOld(s)?ok():alert(s);});}
   else{waCopyOld(s)?ok():alert(s);}
 }
@@ -530,7 +595,7 @@ function newBooking(){
   resetForm();
 }
 function resetForm(){
-  waLeft=0;quote=[];qRender();g("q-type").value="";qType();g("f-pay").value="";
+  waLeft=0;mvDone="";mvKey="";quote=[];qRender();g("q-type").value="";qType();g("f-pay").value="";
   ["f-first","f-sur","f-phone","f-addr","f-invto","f-notes","f-time","f-legal","f-planner","f-contact","f-zone","f-rname","f-remail","f-vat","f-email"].forEach(function(id){g(id).value="";});vatShow();
   g("f-freq").value="Monthly";
   var tc=document.querySelectorAll("#f-treat input");for(var i=0;i<tc.length;i++)tc[i].checked=false;
