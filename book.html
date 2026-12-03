@@ -88,6 +88,7 @@ textarea{min-height:70px;resize:vertical}
 .qtot{display:flex;justify-content:space-between;font-weight:bold;font-size:15px;margin-top:8px}
 .btn.wa.done{background:#fff;color:#128c4a;border:2px solid #25d366}
 .step{font-size:13px;font-weight:bold;color:var(--g);margin-top:14px}
+.wa-alt{font-size:12px;color:var(--mut);margin:4px 0 2px}.lnk{background:none;border:0;padding:0;font:inherit;color:#128c4a;text-decoration:underline;cursor:pointer}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .seg button{padding:12px;border:1px solid #c9d6ce;border-radius:6px;background:#fff;font-size:15px;color:var(--tx);cursor:pointer}
 .seg button.on{background:var(--g);border-color:var(--g);color:#fff;font-weight:bold}
@@ -464,7 +465,7 @@ function book(){
       (d.payment?"Payment: "+d.payment+"\n":"")+
       (ong?"\nIt is on your planner as "+r.customer+". On the report select planner name: "+r.customer+" (customer: "+d.legalName+")"
           :"\nIt is on your planner. On the report select customer: "+r.customer);
-    var url="https://wa.me/"+waNumber(t[2])+"?text="+encodeURIComponent(text);
+    var url=waHref(waNumber(t[2]),text);
     // Residential WhatsApp group (Wayne's, 10/11/2026): a web page cannot post to
     // a group, so wa.me with NO number opens WhatsApp's chat picker with the text
     // filled in - the booker picks the group and presses send.
@@ -479,12 +480,15 @@ function book(){
       (d.quote?"Quoted: "+d.quote+(quote.length>1?" (total "+rands(qTotal())+")":"")+"\n":"")+
       (d.payment?"Payment: "+d.payment+"\n":"")+
       "Booked by: "+d.bookedBy;
-    var groupUrl="https://wa.me/?text="+encodeURIComponent(groupText);
+    var groupUrl=waHref("",groupText);
+    waMsgs={tech:text,group:groupText,techNo:waNumber(t[2])};
     m.innerHTML="<div class='msg ok'><b>Booked "+esc(r.bookingNo)+"</b> - on "+esc(t[1])+"'s planner for "+wd(d.date)+" "+dmy(d.date)+" at "+esc(d.time)+".</div>"+
       (/^FAILED/.test(r.bookingEmail||"")?"<div class='msg err'>The office email did not send: "+esc(r.bookingEmail)+"</div>":"")+
       "<div class='msg warn'><b>Two WhatsApps still to send.</b> Nothing is sent by itself: tap each button, then press send in WhatsApp.</div>"+
-      "<div class='step'>Step 1 of 2</div><a id='wa-tech' class='btn wa' href='"+url+"' target='_blank' rel='noopener' data-done='Sent to "+esc(t[1])+" - tap to send again' onclick='waSent(this)'>Send to "+esc(t[1])+" on WhatsApp</a>"+
-      "<div class='step'>Step 2 of 2</div><a id='wa-group' class='btn wa' href='"+groupUrl+"' target='_blank' rel='noopener' data-done='Posted to the group - tap to post again' onclick='waSent(this)'>Post to Group</a>"+
+      "<div class='step'>Step 1 of 2</div><a id='wa-tech' class='btn wa' href='"+url+"'"+waTarget()+" data-done='Sent to "+esc(t[1])+" - tap to send again' onclick='waSent(this)'>Send to "+esc(t[1])+" on WhatsApp</a>"+
+      "<div class='wa-alt'>WhatsApp did not open? <button type='button' class='lnk' onclick='waCopy(\"tech\",this)'>Copy the message</button> and paste it to "+esc(t[1])+" ("+esc(t[2])+") · <a class='lnk' href='https://wa.me/"+waNumber(t[2])+"?text="+waEnc(text)+"' target='_blank' rel='noopener'>open in the browser</a></div>"+
+      "<div class='step'>Step 2 of 2</div><a id='wa-group' class='btn wa' href='"+groupUrl+"'"+waTarget()+" data-done='Posted to the group - tap to post again' onclick='waSent(this)'>Post to Group</a>"+
+      "<div class='wa-alt'>WhatsApp did not open? <button type='button' class='lnk' onclick='waCopy(\"group\",this)'>Copy the message</button> and paste it in the group · <a class='lnk' href='https://wa.me/?text="+waEnc(groupText)+"' target='_blank' rel='noopener'>open in the browser</a></div>"+
       "<div class='hint'>Step 2 opens WhatsApp's chat list with the message filled in - pick the "+(ong?"<b>Organic Pest Prevention</b> group (ongoing customer)":"<b>residential</b> group (residential job)")+" and press send. Your phone must be in that group, and it opens in the WhatsApp set as your phone's default.</div>"+
       "<button class='btn sec' onclick='newBooking()'>New booking</button>";
     waLeft=2;
@@ -498,9 +502,28 @@ function book(){
 // The WhatsApp step (27/11/2026): a web page cannot send a WhatsApp, so each
 // button opens WhatsApp with the message and the booker presses send. A tapped
 // button turns white with a tick; leaving with one untapped asks first.
-var waLeft=0;
-function waSent(a){if(!a.classList.contains("done")){a.classList.add("done");waLeft=Math.max(0,waLeft-1);}a.innerHTML="&#10003; "+esc(a.getAttribute("data-done"));}
-window.addEventListener("beforeunload",function(e){if(waLeft>0){e.preventDefault();e.returnValue="";}});
+// 03/12/2026 (Larry: the WhatsApp buttons "not functioning"): the links were right, but a new browser tab
+// (target=_blank -> wa.me -> api.whatsapp.com -> the app) is blocked or swallowed on many phones - a page
+// opened from inside WhatsApp, a home-screen page, in-app browsers - and the leave-page guard could interrupt
+// the hand-over. On a phone the buttons now open the WhatsApp app itself (whatsapp://send, same tab, so the
+// page stays for step 2); a computer keeps wa.me in a new tab. Each step also has Copy the message and
+// open-in-the-browser fallbacks. Apostrophes are encoded so they cannot cut an href short.
+var waLeft=0,waMsgs={},waGoing=0;
+var IS_PHONE=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||"");
+function waEnc(s){return encodeURIComponent(s).replace(/'/g,"%27");}
+function waHref(no,text){
+  if(IS_PHONE)return "whatsapp://send?"+(no?"phone="+no+"&":"")+"text="+waEnc(text);
+  return "https://wa.me/"+(no||"")+"?text="+waEnc(text);
+}
+function waTarget(){return IS_PHONE?"":" target='_blank' rel='noopener'";}
+function waSent(a){waGoing=Date.now();if(!a.classList.contains("done")){a.classList.add("done");waLeft=Math.max(0,waLeft-1);}a.innerHTML="&#10003; "+esc(a.getAttribute("data-done"));}
+function waCopy(k,btn){
+  var s=waMsgs[k]||"",ok=function(){btn.textContent="Copied - now paste it in WhatsApp";var a=g(k==="tech"?"wa-tech":"wa-group");if(a)waSent(a);};
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(ok,function(){waCopyOld(s)?ok():alert(s);});}
+  else{waCopyOld(s)?ok():alert(s);}
+}
+function waCopyOld(s){try{var ta=document.createElement("textarea");ta.value=s;ta.setAttribute("readonly","");ta.style.position="fixed";ta.style.top="-1000px";document.body.appendChild(ta);ta.select();var r=document.execCommand("copy");document.body.removeChild(ta);return r;}catch(e){return false;}}
+window.addEventListener("beforeunload",function(e){if(waLeft>0&&Date.now()-waGoing>4000){e.preventDefault();e.returnValue="";}});
 function newBooking(){
   var left=[];if(g("wa-tech")&&!g("wa-tech").classList.contains("done"))left.push("technician");if(g("wa-group")&&!g("wa-group").classList.contains("done"))left.push("group");
   if(left.length&&!confirm("The "+left.join(" and ")+" WhatsApp for this booking has not been opened yet. Start a new booking anyway?"))return;
