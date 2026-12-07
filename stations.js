@@ -705,19 +705,20 @@
     body.innerHTML = "<div style=\"font-size:13px;margin-bottom:8px\"><b>" + esc(d.type) + "</b>" + (d.location ? "<br>" + esc(d.location) : "") +
       "<div style=\"color:" + (scan.scanned ? "#1a5c38" : "#a06000") + ";font-size:12px;margin-top:3px\">" + (scan.scanned ? "✔ Label scanned " + esc(scan.scannedAt) : "Not scanned: " + esc(scan.reason)) + "</div></div>" +
       "<div style=\"display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px\">" +
-      "<button type=\"button\" class=\"st-r-cam\" style=\"background:none;border:1px solid #1a5c38;color:#1a5c38;border-radius:5px;padding:7px 10px;font-weight:bold\">📷 Add photo</button>" +
-      "<span style=\"font-size:11px;color:#666\">optional - goes on the report</span>" +
+      "<button type=\"button\" class=\"st-r-cam\" style=\"background:none;border:1px solid #1a5c38;color:#1a5c38;border-radius:5px;padding:7px 10px;font-weight:bold\">📷 Take photo</button>" +
+      "<span class=\"st-r-need\" style=\"font-size:11px;color:#b00020;font-weight:bold\">compulsory - take the photo first</span>" +
       "<input type=\"file\" accept=\"image/*\" capture=\"environment\" class=\"st-r-file\" style=\"display:none\"><span class=\"st-r-th\"></span></div>" +
       "<button type=\"button\" class=\"st-r-ok\" style=\"display:block;width:100%;background:#1a5c38;color:#fff;border:none;border-radius:6px;padding:12px;font-weight:bold;font-size:14px;margin-bottom:8px\">✔ " + esc(ok) + "</button>" +
       "<button type=\"button\" class=\"st-r-car\" style=\"display:block;width:100%;background:#b00020;color:#fff;border:none;border-radius:6px;padding:12px;font-weight:bold;font-size:14px;margin-bottom:8px\">⚠ Fault found - raise a CAR</button>" +
       "<div class=\"modal-btns\"><button class=\"modal-btn cancel st-x\">Cancel</button></div>";
     body.querySelector(".st-x").onclick = function () { closeModal(m); };
-    // an optional photo of the station after servicing (Larry, 29/11/2026) - kept in the photo store,
+    // a photo of the station after servicing - COMPULSORY for every station (Larry, 07/12/2026; optional from 29/11) - kept in the photo store,
     // printed on the report; on a fault it becomes the CAR's photo, so it is not taken twice
     var photoId = "";
     function rThumb() {
       var t = body.querySelector(".st-r-th"), data = photoId ? S.photos[photoId] : "";
       t.innerHTML = data ? "<img src=\"" + data + "\" style=\"height:46px;border:1px solid #b9d6c2;border-radius:3px;vertical-align:middle\"> <span style=\"font-size:11px;color:#1a5c38\">✔ photo</span>" : "";
+      var nd = body.querySelector(".st-r-need"); if (nd) nd.style.display = data ? "none" : "";
     }
     function rGot(rec) { if (!rec) return; S.photos[rec.id] = rec.data; photoId = rec.id; rThumb(); }
     body.querySelector(".st-r-cam").onclick = function () {
@@ -730,6 +731,7 @@
       this.value = "";
     };
     body.querySelector(".st-r-ok").onclick = function () {
+      if (!photoId || !S.photos[photoId]) { alert("Take a photo of " + d.id + " first - a photo is compulsory for every station."); return; }
       S.st.devices[d.id] = {status: "ok", result: ok, scanned: !!scan.scanned, scannedAt: scan.scannedAt || "", reason: scan.reason || "", photoId: photoId};
       saveState(); closeModal(m); render();
     };
@@ -1078,6 +1080,8 @@
     if (left.length) out.push("Bait stations & devices: " + left.length + " of " + S.reg.devices.length +
       " not done yet - " + left.map(function (d) { return d.id; }).join(", ") + ". Scan each one (or mark it missing).");
     S.st.cars.forEach(function (c) { if (!c.photoId || !S.photos[c.photoId]) out.push((c.carNo || "A CAR") + " has no photo."); });
+    var noPh = S.reg.devices.filter(function (d) { var x = S.st.devices[d.id]; return x && x.status === "ok" && (!x.photoId || !S.photos[x.photoId]); });
+    if (noPh.length) out.push("Station photo missing: " + noPh.map(function (d) { return d.id; }).join(", ") + " - tap the station, Redo, and take the photo (compulsory for every station).");
     var day = g("svcd") ? g("svcd").value : "";
     ((S.reg && S.reg.openCars) || []).forEach(function (c) {
       var f = S.st.followUps[c.carNo] || {};
