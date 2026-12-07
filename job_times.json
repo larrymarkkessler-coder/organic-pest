@@ -1,5 +1,5 @@
 {
-"built": "01/12/2026",
+"built": "07/12/2026",
 "minutes": {
 "1 Antrim C/o IMMK Consultants (Pty) Ltd": 60,
 "1 Antrim Road": 60,
@@ -294,6 +294,7 @@
 "Grappino": 50,
 "Grappino Restaurant": 50,
 "Greenshank Villas": 210,
+"Greenwich village": 15,
 "HCI - Solly Sachs House Pty Ltd": 180,
 "HCI-Shell House Pty Ltd": 230,
 "Harvest Fresh Farms - Leaf facility": 510,
@@ -662,6 +663,6 @@
 "joanne Bate (RES-0004)": 115
 },
 "month": "2026-11",
-"pdfs_timed": 441,
-"reports_timed": 434
+"pdfs_timed": 442,
+"reports_timed": 435
 }
