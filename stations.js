@@ -1182,7 +1182,7 @@
       head("CAR FOLLOW-UP VISIT - " + (data.customer || "") + " - " + (data.reportNo || ""));
       line("Follow-up visit: " + (sc.followUps || []).length + " CAR(s) followed up    Open CARs after this visit: " + (sc.openAfter || 0), true, 8.5);
     } else {
-    head("BAIT STATIONS & DEVICES - " + (data.customer || "") + " - " + (data.reportNo || ""));
+    head("SERVICE SUMMARY - " + (data.customer || "") + " - " + (data.reportNo || ""));
     var scanned = sc.devices.filter(function (x) { return x.scanned; }).length;
     var newOpen = (sc.cars || []).filter(function (c) { return c.status === "Open"; }).length;
     line("On site: " + sc.onSite + "    Serviced: " + sc.done + " (" + scanned + " scanned, " + (sc.done - scanned) + " not scanned)    CARs raised: " +
@@ -1226,7 +1226,7 @@
       var cells = vals.map(function (v, i) { return doc.splitTextToSize(String(v || ""), CW * cols[i][1] - 1.5); });
       var lines = Math.max.apply(null, cells.map(function (c) { return Math.max(1, c.length); }));
       var h = 2.2 + lines * 3;
-      if (!hdr && y + h > H - 12) { head("BAIT STATIONS & DEVICES (continued) - " + (data.reportNo || "")); row(cols.map(function (c) { return c[0]; }), true); doc.setFont("helvetica", "normal"); doc.setFontSize(7); }
+      if (!hdr && y + h > H - 12) { head("SERVICE SUMMARY (continued) - " + (data.reportNo || "")); row(cols.map(function (c) { return c[0]; }), true); doc.setFont("helvetica", "normal"); doc.setFontSize(7); }
       if (hdr) { doc.setFillColor(240, 244, 241); doc.rect(M, y - 3.4, CW, h, "F"); }
       var x = M;
       cells.forEach(function (c, i) {
