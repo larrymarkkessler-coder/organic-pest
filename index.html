@@ -5454,27 +5454,31 @@ function retrySyncAll(){
   // Firing 100+ simultaneous requests at Apps Script causes most of them
   // to silently fail or time out due to write contention - sequential
   // sending with a small delay is dramatically more reliable.
-  var idx=0,succeeded=0,failed=[];
+  var idx=0,succeeded=0,already=0,failed=[];
 
   function syncNext(){
     if(idx>=rpts.length){
+      var alr=already?(", "+already+" already at the office"):"";
       if(btn){
         btn.disabled=false;
         btn.textContent=failed.length
-          ? ("✓ "+succeeded+" synced, "+failed.length+" failed")
-          : ("✓ Synced "+succeeded);
+          ? ("✓ "+succeeded+" synced"+alr+", "+failed.length+" failed")
+          : ("✓ Synced "+succeeded+alr);
       }
       if(failed.length){
         console.log("Failed to sync:",failed);
-        alert("Sync complete: "+succeeded+" succeeded, "+failed.length+" failed.\n\nFailed report numbers:\n"+failed.join(", "));
+        alert("Sync complete: "+succeeded+" sent"+alr+", "+failed.length+" failed.\n\nFailed report numbers:\n"+failed.join(", "));
       }
       setTimeout(function(){if(btn)btn.textContent="↻ Sync to Sheets";},4000);
       return;
     }
     var d=rpts[idx];
     if(btn)btn.textContent="⏳ Syncing "+(idx+1)+"/"+rpts.length+"...";
+    // The saved copy holds no station/CAR photos (stLean_); put them back from the photo store
+    // before re-sending, or the office's CAR Register gets CARs with no photo (Zebra ORG-63848, 11/12/2026).
+    stFill_(JSON.parse(JSON.stringify(d)),function(full){
     try{
-      var p=JSON.parse(JSON.stringify(d));
+      var p=full;
       p.signatureData=d.signatureData?"SIGNED":"UNSIGNED";
       var fd=new FormData();
       fd.append("payload",JSON.stringify({action:"saveReport",data:p}));
@@ -5482,6 +5486,8 @@ function retrySyncAll(){
         .then(function(r){return r.json();})
         .then(function(res){
           if(res && res.status==="ok"){succeeded++;}
+          // "skipped" = the office already has it (duplicate / archived) - not a failure (11/12/2026)
+          else if(res && res.status==="skipped"){already++;}
           else{failed.push(d.reportNo||"unknown");console.log("Sync not ok for "+(d.reportNo||"unknown")+":",res);}
           idx++;
           setTimeout(syncNext,150); // small gap between requests
@@ -5496,6 +5502,7 @@ function retrySyncAll(){
       idx++;
       setTimeout(syncNext,150);
     }
+    });
   }
   syncNext();
 }
@@ -5530,18 +5537,21 @@ function retrySyncPending(){
   keys.forEach(function(rno){
     var d=rpts[rno];
     if(!d){var _p=JSON.parse(localStorage.getItem("org_pending_sync")||"{}");delete _p[rno];localStorage.setItem("org_pending_sync",JSON.stringify(_p));return;}
-    var p=JSON.parse(JSON.stringify(d));p.signatureData=d.signatureData?"SIGNED":"UNSIGNED";
+    // Photos back from the photo store first (see retrySyncAll, 11/12/2026).
+    stFill_(JSON.parse(JSON.stringify(d)),function(p){
+    p.signatureData=d.signatureData?"SIGNED":"UNSIGNED";
     var fd=new FormData();fd.append("payload",JSON.stringify({action:"saveReport",data:p}));
     fetch(GAS_URL,{method:"POST",body:fd})
       .then(function(r){return r.json();})
       .then(function(res){
-        if(res && res.status==="ok"){
+        if(res && (res.status==="ok"||res.status==="skipped")){
           var _p=JSON.parse(localStorage.getItem("org_pending_sync")||"{}");delete _p[rno];localStorage.setItem("org_pending_sync",JSON.stringify(_p));console.log("Retry sync OK: "+rno);
         } else {
           console.log("Retry sync still not ok for "+rno+":",res);
         }
       })
       .catch(function(e){console.log("Retry sync still failed for "+rno+":",e.message);});
+    });
   });
 }
 function init(){
