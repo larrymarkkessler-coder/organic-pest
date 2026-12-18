@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1a5c38">
+<title>Site Audit</title>
+<!--
+  Site Audit (Larry, 18/12/2026). The manager's periodic audit of a site that is
+  subject to external food-safety audit. A page of its own, so the service report
+  (index.html) is not touched:
+    1. Audit details        - as section 1 of the service report (planner name ->
+                              customer -> site, address, zone, date, time in / out)
+    2. Statutory documentation - the five certificates and the site-file documents
+                              (site maps against the office copy, approved chemicals
+                              list with L-numbers, MSDS + label per material, the six
+                              latest service reports, open CARs, departmental
+                              checklist, three latest audits). Status, compulsory
+                              photo and Comments / No comments on every item.
+    3. Pest management devices - counts from the latest three service reports,
+                              the walk-around (device type -> number -> result, the
+                              same result lists as stations.js CAR_TREE), summary,
+                              failures to the WhatsApp group.
+    4. Observations and recommendations - as section 6 of the service report, plus
+                              a free-hand department ("+ Add department").
+    5. Equipment installed / consumables used - as section 5.
+    6. Quotation requests   - as section 7 (the existing emailQuoteRequest action).
+    7. Sign-off             - auditor, PCO reg no, customer name / email / cell,
+                              signature; "Submit and save" and "Save & sign later".
+  Anything out of date, expired or missing is a RED FLAG on the audit report.
+  The lists (customers, planner names, sites, technicians, items, L-numbers, logo)
+  are read from index.html when the page opens and kept on the phone, so the page
+  still opens with no signal.
+  Photos are kept in the phone's own storage (IndexedDB "opps_audit") the moment
+  they are taken; the audit itself is saved on the phone after every change and
+  comes back if the browser closes. A submitted audit stays on the phone until the
+  office confirms it holds the PDF.
+  Office side (Code_replacement.gs): getAuditInfo, saveAudit. Map photos go to the office as files
+  (Drive "Organic Site Audits/Map Photos"); the office compares them with SPDev/Customer Maps (Larry, 18/12/2026).
+  ?test=1 allows the Larry (Test) account as auditor.
+-->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f4f6f5;color:#1d2a22;font-size:14px}
+header{background:#1a5c38;color:#fff;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+header h1{margin:0;font-size:17px}
+header .s{font-size:11px;color:#a8d5b5;margin-top:2px}
+header .no{font-size:12px;font-weight:bold;background:#2d7a50;border-radius:6px;padding:5px 8px;white-space:nowrap}
+main{padding:10px 10px 50px;max-width:760px;margin:0 auto}
+.card{background:#fff;border-radius:8px;margin-bottom:10px;border:1px solid #ddd;overflow:hidden}
+.chd{background:#f0f4f1;padding:9px 12px;font-weight:bold;font-size:12px;text-transform:uppercase;color:#1a5c38;border-bottom:1px solid #ddd}
+.cbd{padding:12px}
+.row{display:grid;gap:8px;margin-bottom:8px}
+.r2{grid-template-columns:1fr 1fr}.r3{grid-template-columns:1fr 1fr 1fr}
+.fld{display:flex;flex-direction:column;gap:3px;min-width:0}
+.fld>label,.lbl{font-size:10px;font-weight:bold;color:#666;text-transform:uppercase}
+input,select,textarea{width:100%;padding:9px 8px;font-size:16px;border:1.5px solid #d5ddd8;border-radius:7px;background:#fff;color:#1d2a22;font-family:inherit}
+textarea{min-height:56px;resize:vertical}
+input[readonly]{background:#f0f9f4}
+.sub{font-size:12px;font-weight:bold;color:#1a5c38;margin:14px 0 6px;padding-bottom:4px;border-bottom:2px solid #d6e4dc;text-transform:uppercase}
+.item{border:1px solid #dfe6e2;border-left:4px solid #b9c7bf;border-radius:6px;padding:9px 10px;margin-bottom:8px}
+.item.ok{border-left-color:#2d7a50}
+.item.flag{border-left-color:#c0392b;background:#fff7f6}
+.item .t{font-weight:bold;font-size:13px;margin-bottom:6px}
+.item .t small{font-weight:normal;color:#666}
+.flagtag{display:inline-block;background:#c0392b;color:#fff;font-size:10px;font-weight:bold;border-radius:4px;padding:2px 6px;margin-left:6px;vertical-align:middle}
+.hint{font-size:12px;color:#5f6f66;margin:4px 0}
+.warn{background:#fff8e1;border:1px solid #e0c060;border-radius:6px;padding:7px 9px;font-size:12px;color:#5a4500;margin:6px 0}
+.ph{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
+.pbtn{background:#1a5c38;border:0;color:#fff;font-size:12px;font-weight:bold;border-radius:5px;padding:8px 11px;cursor:pointer}
+.pbtn.lt{background:#fff;color:#1a5c38;border:1px solid #1a5c38}
+.need{font-size:11px;color:#c0392b;font-weight:bold}
+.thumbs{display:inline-flex;gap:4px;flex-wrap:wrap}
+.thumbs img{height:50px;border:1px solid #b9d6c2;border-radius:3px;cursor:pointer}
+.cm{margin-top:6px;display:grid;gap:6px}
+.addb{margin-top:6px;background:none;border:1.5px dashed #2d7a50;color:#2d7a50;font-size:13px;font-weight:bold;padding:10px 12px;border-radius:7px;cursor:pointer;width:100%}
+.delb{background:none;border:0;color:#c0392b;cursor:pointer;font-size:12px;font-weight:bold;padding:4px 2px;float:right}
+table.tb{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0}
+table.tb th{background:#1a5c38;color:#fff;padding:5px;text-align:left;font-size:11px}
+table.tb td{padding:5px;border-bottom:1px solid #e6ede8;vertical-align:middle}
+table.tb td.bad{color:#c0392b;font-weight:bold}
+table.tb input{padding:5px;font-size:14px;width:64px}
+.chip{display:inline-block;background:#e4f2e4;color:#1a5c38;border:1px solid #b9d6c2;border-radius:9px;padding:2px 8px;font-size:12px;font-weight:bold;cursor:pointer;margin:2px 3px 2px 0}
+.reg{font-size:11px;color:#1a5c38;background:#f0f8f4;border:1px dashed #2d7a50;border-radius:4px;padding:3px 6px;font-weight:bold;display:inline-block;margin-top:3px}
+.sigpad{width:100%;height:130px;border:1.5px solid #ddd;border-radius:8px;background:#fafaf8;display:block;touch-action:none}
+.sigpad.signed{border-color:#2d7a50}
+.sigbtns{display:flex;gap:6px;margin-top:6px}
+.sigbtn{flex:1;padding:9px;border-radius:7px;font-size:13px;font-weight:bold;cursor:pointer;border:1.5px solid #ddd;background:#fafaf8}
+.subbtn{width:100%;background:#1a5c38;color:#fff;border:0;font-size:15px;font-weight:bold;padding:14px;border-radius:9px;cursor:pointer;margin-top:8px}
+.subbtn:disabled{background:#aaa}
+.subbtn.park{background:#8a5a00}
+.subbtn.wa{background:#25d366}
+.svst{margin-top:8px;font-size:13px;font-weight:bold}
+.svst.ok{color:#1a5c38}.svst.er{color:#c0392b}
+.errs{background:#fdecea;border:1px solid #e6b0aa;color:#922b21;border-radius:7px;padding:10px 12px;font-size:13px;margin-top:10px}
+.errs ol{margin:6px 0 0 18px;padding:0}
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;align-items:center;justify-content:center}
+.modal.show{display:flex}
+.mbox{background:#fff;border-radius:12px;padding:16px;width:94%;max-width:560px;max-height:94vh;overflow:auto}
+.mbox h3{color:#1a5c38;margin:0 0 8px;font-size:15px}
+.mbtns{display:flex;gap:8px;margin-top:10px}
+.mbtn{flex:1;padding:11px;border-radius:7px;font-size:14px;font-weight:bold;cursor:pointer;border:0;background:#f0f0ec;color:#444}
+.mbtn.go{background:#1a5c38;color:#fff}
+.mbtn.red{background:#c0392b;color:#fff}
+.mbtn:disabled{opacity:.5}
+.list .li{border:1px solid #e3e3e3;border-radius:6px;padding:8px;margin-bottom:6px;font-size:13px;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.list .li button{padding:7px 10px;font-size:12px;font-weight:bold;border-radius:5px;border:1px solid #1a5c38;background:#fff;color:#1a5c38;cursor:pointer}
+.hide{display:none}
+@media(max-width:520px){.r3{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header><div><h1>Site Audit</h1><div class="s">Organic Pest Prevention Services</div></div><div class="no" id="ano"></div></header>
+<main>
+<div id="m-load" class="warn">Loading the customer and item lists...</div>
+<div id="app" class="hide">
+  <div id="queues"></div>
+  <div class="card"><div class="chd">1. Audit Details</div><div class="cbd" id="s1"></div></div>
+  <div class="card"><div class="chd">2. Statutory Documentation</div><div class="cbd" id="s2"></div></div>
+  <div class="card"><div class="chd">3. Pest Management Devices</div><div class="cbd" id="s3"></div></div>
+  <div class="card"><div class="chd">4. Observations and Recommendations</div><div class="cbd" id="s4"></div></div>
+  <div class="card"><div class="chd">5. Equipment Installed / Consumables Used</div><div class="cbd" id="s5"></div></div>
+  <div class="card"><div class="chd">6. Quotation Requests</div><div class="cbd" id="s6"></div></div>
+  <div class="card"><div class="chd">7. Sign-off</div><div class="cbd">
+    <div id="s7"></div>
+    <div class="fld" style="margin-top:8px"><label>Customer signature <span style="color:#c0392b">(required)</span></label>
+      <canvas id="sigc" class="sigpad"></canvas>
+      <div class="sigbtns"><button type="button" class="sigbtn" id="sigclr">Clear signature</button></div></div>
+  </div></div>
+  <div class="card"><div class="cbd">
+    <div id="flagbox"></div>
+    <button class="subbtn" id="b-sub">Submit and save audit</button>
+    <button class="subbtn park" id="b-park">Save &amp; sign later</button>
+    <div class="hint" style="text-align:center">Use &ldquo;Save &amp; sign later&rdquo; when the customer representative is not available - the audit is kept on this phone, complete, until it is signed.</div>
+    <div id="m-sub"></div>
+  </div></div>
+</div>
+</main>
+
+<div class="modal" id="mod"><div class="mbox" id="modbox"></div></div>
+
+<script>
+var GAS_URL="https://script.google.com/macros/s/AKfycbwZMNTB8DpvQnqQvodKC0KFLXnVm-2QdhD0DtiF4ow5aR6JgM_fR-UtmpePsCo4lBce/exec";
+var Q=new URLSearchParams(location.search);
+var L=null;          // the platform's lists
+var A=null;          // the audit being filled in
+var PH={};           // photos held on this phone: id -> {data,w,h,audit}
+var CHEMS=[];        // approved materials: {name, ln}
+var K_DRAFT="aud_draft",K_PARK="aud_parked",K_OUT="aud_outbox",K_SENT="aud_sent",K_LISTS="aud_lists",K_DEPTS="aud_depts",K_WHO="aud_auditor";
+
+// ── fixed choices ─────────────────────────────────────────────────────
+var CERTS=[["sapca","1.1 SAPCA registration certificate (South African Pest Control Association)"],
+           ["wca","1.2 Workmen's Compensation registration certificate"],
+           ["techreg","1.3 Technician's registration certificate"],
+           ["insurance","1.4 Public liability insurance certificate"],
+           ["bee","1.5 BEE affidavit (Black Economic Empowerment)"]];
+var CERT_ST=["Present and current","Present but expired","Missing"];
+var MAP_ST=["In the file","Out of date","Missing"];   // the office decides "up to date" from the photos
+var DOC_ST=["Present and up to date","Out of date","Missing"];
+var CHK_ST=["Correct and up to date","Out of date","Missing"];
+// Device types (the five site-map types). The result lists are the service report's own
+// (stations.js CAR_TREE: Rodents, Flies, Moths, Cockroaches) - keep the two in step.
+var DTYPES=[{k:"I",name:"Interior rodent bait stations",pest:"Rodents",re:/interior/i},
+            {k:"E",name:"Exterior rodent bait stations",pest:"Rodents",re:/exterior/i},
+            {k:"ILT",name:"Insect Light Traps",pest:"Flies",re:/light trap|\bilt\b/i},
+            {k:"MPT",name:"Moth Pheromone Traps",pest:"Moths",re:/moth/i},
+            {k:"CIT",name:"Crawling Insect Pheromone Traps",pest:"Cockroaches",re:/monitor|crawling|cockroach/i}];
+var RESULTS={
+  Rodents:["OK - Inspected / In Order","RA - Rodent Activity","BRI - Insect Feeding","BRW - Wet/Mouldy","BB - Bait Station Blocked","BMD - Bait Station Damaged","BMM - Bait Station Missing"],
+  Flies:["OK - Inspected and Maintained","RT - Replaced Tubes & Starters","UD - Unit Damaged and Removed","UM - Unit Missing","NP - Unit has No Power"],
+  Moths:["OK - Inspected and Maintained","UD - Unit Damaged and Removed","UM - Unit Missing"],
+  Cockroaches:["OK - Inspected / In Order","CA - Cockroach Activity","MR - Monitor Missing"]};
+var REC_TYPES=["Devices","Structural","Storage","Sanitation","Other"];
+var REC_DEV=["Exterior Bait Station","Interior Bait Station","Snap Trap","Rodent Monitor","Light Trap","Moth Trap","Plaque"];
+var REC_FAIL=["Missing","Damaged","Faulty","Obstructed"];
+var METHS=["App","D","PL","PS","SF","R.T.U"];
+
+// ── small helpers ─────────────────────────────────────────────────────
+function g(id){return document.getElementById(id);}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function lsGet(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch(e){return d;}}
+function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){return false;}}
+function p2(n){return String(n).padStart(2,"0");}
+function todayISO(){var d=new Date();return d.getFullYear()+"-"+p2(d.getMonth()+1)+"-"+p2(d.getDate());}
+function dmy(iso){var p=String(iso||"").substring(0,10).split("-");return p.length===3?p[2]+"/"+p[1]+"/"+p[0]:String(iso||"");}
+function stamp(d){return p2(d.getDate())+"/"+p2(d.getMonth()+1)+"/"+d.getFullYear()+" "+p2(d.getHours())+":"+p2(d.getMinutes());}
+function nk(s){return String(s||"").toLowerCase().replace(/[^a-z0-9]/g,"");}
+function newNo(){var d=new Date();return "AUD-"+String(d.getFullYear()).slice(2)+p2(d.getMonth()+1)+p2(d.getDate())+"-"+Math.random().toString(36).slice(2,5).toUpperCase();}
+function gp(path){var o=A;path.split(".").forEach(function(p){o=(o==null)?o:o[p];});return o;}
+function sp(path,v){var ps=path.split("."),o=A;for(var i=0;i<ps.length-1;i++)o=o[ps[i]];o[ps[ps.length-1]]=v;}
+function dtype(k){for(var i=0;i<DTYPES.length;i++)if(DTYPES[i].k===k)return DTYPES[i];return null;}
+function isOk(res){return /^OK\b/.test(res||"");}
+function custName(){return A.custIdx==="NEW"?(A.newCust||"").trim():A.cust;}
+function siteName(){var s=A.site||"";return nk(s)===nk(custName())?"":s;}
+function regOf(name){return name?(L.REG[String(name).toLowerCase().trim()]||""):"";}
+
+// ── the platform's own lists (read from index.html, kept on the phone) ──
+function readVar(src,name){var m=new RegExp("^var "+name+"=(.*?);\\s*$","m").exec(src);if(!m)return null;try{return JSON.parse(m[1]);}catch(e){return null;}}
+function loadLists(){
+  return fetch("index.html?t="+Date.now()).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.text();}).then(function(src){
+    var o={};["TD","TKEYS_MAP","CD","PLAN_NAMES","PLAN_MAP","SITE_MAP","CATS","MATS","EQUIP_CATS","EQUIP_MATS","QUOTE_CATS","QUOTE_MATS","LOGO"].forEach(function(n){o[n]=readVar(src,n);});
+    o.REG={};
+    var m=/var REG_NUMBERS=\{([\s\S]*?)\};/.exec(src);
+    if(m){var re=/"([^"]+)"\s*:\s*"([^"]*)"/g,x;while((x=re.exec(m[1])))o.REG[x[1].toLowerCase().trim()]=x[2];}
+    if(!o.CD||!o.TD||!o.PLAN_MAP)throw new Error("lists missing");
+    lsSet(K_LISTS,o);return o;
+  }).catch(function(e){var o=lsGet(K_LISTS,null);if(o)return o;throw e;});
+}
+function buildChems(){
+  var seen={},out=[];
+  function add(n){var ln=regOf(n),k=String(n).toLowerCase().trim();if(ln&&!seen[k]){seen[k]=1;out.push({name:n,ln:ln});}}
+  [L.MATS,L.EQUIP_MATS,L.QUOTE_MATS].forEach(function(ms){Object.keys(ms||{}).forEach(function(c){(ms[c]||[]).forEach(add);});});
+  Object.keys(L.REG).forEach(function(k){if(!seen[k]){seen[k]=1;out.push({name:k.charAt(0).toUpperCase()+k.slice(1),ln:L.REG[k]});}});
+  out.sort(function(a,b){return a.name.localeCompare(b.name);});CHEMS=out;
+}
+
+// ── photo store (the phone's own storage) ─────────────────────────────
+var _db=null,_fix=null,_camFailed=false;
+function db(cb){
+  if(_db){cb(_db);return;}
+  try{var rq=indexedDB.open("opps_audit",1);
+    rq.onupgradeneeded=function(){if(!rq.result.objectStoreNames.contains("photos"))rq.result.createObjectStore("photos",{keyPath:"id"});};
+    rq.onsuccess=function(){_db=rq.result;cb(_db);};rq.onerror=function(){cb(null);};
+  }catch(e){cb(null);}
+}
+function phPut(rec,cb){db(function(d){if(!d){cb&&cb(false);return;}
+  try{var tx=d.transaction("photos","readwrite");tx.objectStore("photos").put(rec);tx.oncomplete=function(){cb&&cb(true);};tx.onerror=function(){cb&&cb(false);};}catch(e){cb&&cb(false);}});}
+function phAll(cb){db(function(d){if(!d){cb([]);return;}
+  try{var rq=d.transaction("photos","readonly").objectStore("photos").getAll();rq.onsuccess=function(){cb(rq.result||[]);};rq.onerror=function(){cb([]);};}catch(e){cb([]);}});}
+function phDel(ids){db(function(d){if(!d||!ids.length)return;try{var st=d.transaction("photos","readwrite").objectStore("photos");ids.forEach(function(id){st.delete(id);delete PH[id];});}catch(e){}});}
+function fixRequest(){try{if(!navigator.geolocation)return;navigator.geolocation.getCurrentPosition(function(p){_fix={lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy||0),at:Date.now()};},function(){},{enableHighAccuracy:true,timeout:15000,maximumAge:120000});}catch(e){}}
+// Draw a camera frame or picture at most 1280px, print date / customer / auditor on it, save it on the phone.
+// hi = a map page: 2400px at higher quality, so the office can read the station numbers
+function photoFrom(src,sw,sh,cb,hi){
+  var mx=hi?2400:1280,w=sw,h=sh;if(w>mx||h>mx){var sc=Math.min(mx/w,mx/h);w=Math.round(w*sc);h=Math.round(h*sc);}
+  var c=document.createElement("canvas");c.width=w;c.height=h;var x=c.getContext("2d");x.drawImage(src,0,0,w,h);
+  var now=new Date(),fix=(_fix&&Date.now()-_fix.at<600000)?_fix:null;
+  var lines=[stamp(now)+(A.auditor?"  |  "+(L.TD[A.auditor]||""):"")+"  |  "+A.no,(custName()||"No customer selected")+(siteName()?" - "+siteName():"")];
+  if(fix)lines.push("GPS "+fix.lat.toFixed(5)+", "+fix.lng.toFixed(5)+" (±"+fix.acc+"m)");
+  var fs=Math.max(13,Math.round(Math.min(w,h)/36)),lh=Math.round(fs*1.3),pad=Math.round(fs*0.5),bh=lines.length*lh+pad*2;
+  x.fillStyle="rgba(0,0,0,0.6)";x.fillRect(0,h-bh,w,bh);x.fillStyle="#fff";x.font="bold "+fs+"px Arial, Helvetica, sans-serif";x.textBaseline="top";
+  lines.forEach(function(t,i){x.fillText(t,pad,h-bh+pad+i*lh,w-pad*2);});
+  var uri,full="",pw=w,pjh=h;
+  try{
+    if(hi){full=c.toDataURL("image/jpeg",0.85);              // the full-size map page for the office
+      var s2=Math.min(1,1280/Math.max(w,h));pw=Math.round(w*s2);pjh=Math.round(h*s2);
+      var c2=document.createElement("canvas");c2.width=pw;c2.height=pjh;c2.getContext("2d").drawImage(c,0,0,pw,pjh);
+      uri=c2.toDataURL("image/jpeg",0.6);}                    // the normal size, for the screen and the PDF
+    else uri=c.toDataURL("image/jpeg",0.6);
+  }catch(e){alert("The photo could not be processed. Please take it again.");return;}
+  var rec={id:"A"+now.getTime()+"-"+Math.random().toString(36).slice(2,7),audit:A.no,takenAt:now.toISOString(),data:uri,w:pw,h:pjh};
+  if(full)rec.full=full;
+  PH[rec.id]=rec;
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
+  phPut(rec,function(ok){cb(rec,ok);});
+}
+function photoFromFile(file,cb,hi){var fr=new FileReader();fr.onload=function(){var img=new Image();img.onload=function(){photoFrom(img,img.width,img.height,cb,hi);};img.src=fr.result;};fr.readAsDataURL(file);}
+
+// ── modal ─────────────────────────────────────────────────────────────
+function modal(html){g("modbox").innerHTML=html;g("mod").classList.add("show");return g("modbox");}
+function modalClose(){if(_camStop)_camStop();g("mod").classList.remove("show");g("modbox").innerHTML="";}
+var _camStop=null;
+// The camera opens inside the page (the browser never goes to the background); the phone's
+// own camera app is the fallback. path = where the photo ids are kept in the audit.
+function takePhoto(path,sec){
+  var hi=/^maps\./.test(path);
+  function got(rec,ok){var arr=gp(path);if(!arr){sp(path,[]);arr=gp(path);}arr.push(rec.id);save();render(sec);
+    if(!ok)alert("This photo could not be saved on the phone's storage. Submit the audit before leaving this page.");}
+  function fallback(){var inp=document.createElement("input");inp.type="file";inp.accept="image/*";inp.setAttribute("capture","environment");
+    inp.onchange=function(){var f=inp.files&&inp.files[0];if(f)photoFromFile(f,got,hi);};inp.click();}
+  fixRequest();
+  if(_camFailed||!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){fallback();return;}
+  var box=modal("<h3>Take photo</h3><video playsinline muted autoplay style='width:100%;max-height:60vh;background:#000;border-radius:6px'></video>"+
+    "<div class='hint' id='cam-st'>Starting camera...</div><div class='thumbs' id='cam-strip'></div>"+
+    "<div class='mbtns'><button class='mbtn' id='cam-done'>Done</button><button class='mbtn go' id='cam-shot' disabled>📷 Capture</button></div>");
+  var v=box.querySelector("video"),st=g("cam-st"),shot=g("cam-shot"),stream=null,n=0;
+  _camStop=function(){try{if(stream)stream.getTracks().forEach(function(t){t.stop();});}catch(e){}stream=null;_camStop=null;};
+  g("cam-done").onclick=modalClose;
+  navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:hi?3840:1920},height:{ideal:hi?2160:1080}}})
+    .then(function(s){stream=s;v.srcObject=s;try{v.play();}catch(e){}st.textContent="Hold the document flat and fill the screen with it, then tap Capture.";shot.disabled=false;})
+    .catch(function(e){_camFailed=true;st.textContent="The camera could not open inside the page"+(e&&e.name==="NotAllowedError"?" (camera permission refused)":"")+".";
+      shot.disabled=false;shot.textContent="Use phone camera";shot.onclick=function(){modalClose();fallback();};});
+  shot.onclick=function(){if(!stream||!v.videoWidth)return;shot.disabled=true;
+    photoFrom(v,v.videoWidth,v.videoHeight,function(rec,ok){n++;got(rec,ok);
+      var t=document.createElement("img");t.src=rec.data;g("cam-strip").appendChild(t);st.textContent=n+" photo"+(n>1?"s":"")+" taken.";shot.disabled=false;},hi);};
+}
+function viewPhoto(path,i,sec){
+  var arr=gp(path)||[],id=arr[i],rec=PH[id];
+  modal("<h3>Photo</h3>"+(rec?"<img src='"+rec.data+"' style='width:100%;border-radius:6px'>":"<div class='hint'>This photo is no longer on the phone.</div>")+
+    "<div class='mbtns'><button class='mbtn' id='pv-c'>Close</button><button class='mbtn red' id='pv-d'>Remove photo</button></div>");
+  g("pv-c").onclick=modalClose;
+  g("pv-d").onclick=function(){arr.splice(i,1);phDel([id]);save();modalClose();render(sec);};
+}
+
+// ── form building blocks ──────────────────────────────────────────────
+function fSel(k,opts,ph,r,extra){var v=gp(k);v=(v==null)?"":String(v);
+  return "<select data-k='"+k+"'"+(r?" data-r='"+r+"'":"")+(extra||"")+"><option value=''>"+esc(ph||"Select...")+"</option>"+
+    opts.map(function(o){var val=Array.isArray(o)?o[0]:o,txt=Array.isArray(o)?o[1]:o;return "<option value=\""+esc(val)+"\""+(v===String(val)?" selected":"")+">"+esc(txt)+"</option>";}).join("")+"</select>";}
+function fInp(k,type,ph,extra){return "<input data-k='"+k+"' type='"+(type||"text")+"' value=\""+esc(gp(k)==null?"":gp(k))+"\" placeholder=\""+esc(ph||"")+"\" "+(extra||"")+">";}
+function fTa(k,ph){return "<textarea data-k='"+k+"' placeholder=\""+esc(ph||"")+"\">"+esc(gp(k)||"")+"</textarea>";}
+function fld(label,html){return "<div class='fld'><label>"+label+"</label>"+html+"</div>";}
+function fPh(k,sec,label,need){var ids=gp(k)||[];
+  return "<div class='ph'><button type='button' class='pbtn' data-act='photo' data-k='"+k+"' data-s='"+sec+"'>📷 "+esc(label||"Take photo")+"</button>"+
+    (need>ids.length?"<span class='need'>"+(need>1?(need-ids.length)+" more photo"+(need-ids.length>1?"s":"")+" required":"Photo required")+"</span>":"")+
+    "<span class='thumbs'>"+ids.map(function(id,i){return "<img src='"+(PH[id]?PH[id].data:"")+"' alt='photo' data-act='viewph' data-k='"+k+"' data-i='"+i+"' data-s='"+sec+"'>";}).join("")+"</span></div>";}
+function fCm(k,sec){var cm=gp(k+".cm")||"";
+  return "<div class='cm'>"+fSel(k+".cm",["Comments","No comments"],"Comments? Select...",sec)+(cm==="Comments"?fTa(k+".ct","Record any relevant detail"):"")+"</div>";}
+function nums(){var s="";for(var i=1;i<=300;i++)s+="<option>"+i+"</option>";return s;}
+var NUMS=nums();
+function itemCls(st,okVal){return !st?"item":(st===okVal?"item ok":"item flag");}
+function tag(on){return on?"<span class='flagtag'>RED FLAG</span>":"";}
+
+// ── a new audit ───────────────────────────────────────────────────────
+function blank(){
+  var a={no:newNo(),created:new Date().toISOString(),plan:"",custIdx:"",cust:"",newCust:"",site:"",sites:[],addr:"",zone:"",code:"",
+    date:todayISO(),tin:"",tout:"",certs:{},maps:[],
+    chem:{st:"",mats:[],ph:[],cm:"",ct:""},msds:{cm:"",ct:""},reports:{n:"",ph:[],cm:"",ct:""},
+    cars:{items:{},manualN:"",ph:[],cm:"",ct:""},checklist:{st:"",ph:[],cm:"",ct:""},audits:{n:"",ph:[],cm:"",ct:""},
+    dev:{on:{},agree:"",agreeNote:"",manual:"",checks:[],waCount:0},
+    recs:[],depts:[],equip:[],quotes:[],qAttn:"",qEmail:"",qNotes:"",
+    auditor:"",ccnf:"",cemail:"",ccell:"",info:null};
+  CERTS.forEach(function(c){a.certs[c[0]]={st:"",exp:"",ph:[],cm:"",ct:""};});
+  var who=lsGet(K_WHO,"");
+  if(who&&L.TD[who])a.auditor=who;
+  else Object.keys(L.TD).forEach(function(k){if(/lawrence/i.test(L.TD[k]))a.auditor=k;});   // the manager who audits
+  return a;
+}
+var _saveT=null;
+function save(){clearTimeout(_saveT);_saveT=setTimeout(saveNow,700);}
+function saveNow(){clearTimeout(_saveT);if(A&&!A._done)lsSet(K_DRAFT,A);}
+
+// ── section 1: audit details ──────────────────────────────────────────
+function onPlan(){
+  var p=A.plan;if(!p)return;var legal=L.PLAN_MAP[p]||p,idx=-1;
+  for(var i=0;i<L.CD.length;i++)if(L.CD[i][0]===legal){idx=i;break;}
+  if(idx<0){A.custIdx="NEW";A.cust="";A.newCust=legal;A.sites=[];A.site="";A.addr="";A.zone="";A.code="";return;}
+  A.custIdx=String(idx);onCust(true);
+  if(A.sites.indexOf(p)>=0)A.site=p;
+  custChanged();
+}
+function onCust(fromPlan){
+  A.info=null;A.cars.items={};          // the office records belong to the customer just left
+  if(A.custIdx===""){A.cust="";A.sites=[];A.site="";A.addr="";A.zone="";A.code="";if(!fromPlan)A.plan="";return;}
+  if(A.custIdx==="NEW"){A.cust="";A.sites=[];A.site="";A.addr="";A.zone="";A.code="";return;}
+  var c=L.CD[+A.custIdx];A.cust=c[0];A.addr=c[1]||"";A.zone=c[2]||"";A.code=c[3]||"";
+  A.sites=(L.SITE_MAP&&L.SITE_MAP[c[0]])||[];
+  A.site=A.sites.length>1?"":(A.sites[0]||c[0]);
+  if(!fromPlan)custChanged();
+}
+function custChanged(){
+  var d=lsGet(K_DEPTS,{})[nk(custName())];if(d&&!A.depts.length)A.depts=d.slice();
+  A.info=null;loadInfo();
+}
+function r1(){
+  var isNew=A.custIdx==="NEW",h="";
+  h+="<div class='row'>"+fld("Planner name <span style='color:#2d7a50'>(select to fill in the customer)</span>",fSel("plan",L.PLAN_NAMES||[],"-- Select planner name --",1))+"</div>";
+  h+="<div class='row'>"+fld("Customer name",fSel("custIdx",L.CD.map(function(c,i){return [i,c[0]];}).concat([["NEW","+ Customer not on the list"]]),"-- Select customer --",1))+"</div>";
+  if(isNew)h+="<div class='row'>"+fld("Customer name <span style='color:#c0392b'>(required)</span>",fInp("newCust","text","e.g. Acme Foods (Pty) Ltd"))+"</div>";
+  if(A.sites.length>1)h+="<div class='row'>"+fld("Site / premises <span style='color:#c0392b'>(select the site being audited)</span>",fSel("site",A.sites,"-- Select site / premises --",1))+"</div>";
+  h+="<div class='row'>"+fld("Address",fInp("addr","text",isNew?"Enter address":"Filled in from the customer",isNew?"":"readonly"))+"</div>";
+  h+="<div class='row r2'>"+fld("PCO Zone",fInp("zone","text","",isNew?"":"readonly"))+fld("PCO Code",fInp("code","text","",isNew?"":"readonly"))+"</div>";
+  h+="<div class='row r3'>"+fld("Date",fInp("date","date"))+fld("Time in",fInp("tin","time"))+fld("Time out",fInp("tout","time"))+"</div>";
+  h+="<div id='info-st' class='hint'>"+infoStatus()+"</div>";
+  g("s1").innerHTML=h;
+}
+
+// ── what the office holds for this site (reports, CARs, register, maps) ──
+function infoKey(){return nk(custName())+"|"+nk(A.site);}
+function infoStatus(){
+  if(!custName())return "";
+  if(A.info&&A.info.key===infoKey())return "Office records loaded for this site ("+esc(A.info.at)+"). <a href='#' data-act='reload'>Reload</a>";
+  if(_infoBusy)return "Loading the office records for this site...";
+  return "The office records for this site are not loaded (no signal?). <a href='#' data-act='reload'>Try again</a> - the audit can carry on without them.";
+}
+var _infoBusy=false;
+function loadInfo(){
+  var cust=custName();if(!cust||(A.sites.length>1&&!A.site))return;
+  var key=infoKey(),no=A.no;_infoBusy=true;
+  fetch(GAS_URL+"?action=getAuditInfo&customer="+encodeURIComponent(cust)+"&site="+encodeURIComponent(A.site||"")+"&t="+Date.now())
+    .then(function(r){return r.json();}).then(function(res){
+      _infoBusy=false;if(!A||A.no!==no||infoKey()!==key)return;
+      if(!res||res.status!=="ok")throw new Error((res&&res.message)||"no answer");
+      res.key=key;res.at=stamp(new Date());A.info=res;
+      (res.openCars||[]).forEach(function(c){if(!A.cars.items[c.carNo])A.cars.items[c.carNo]={inFile:"",ph:[]};});
+      DTYPES.forEach(function(t){var n=(res.register||{})[t.k];if(n&&!A.dev.on[t.k])A.dev.on[t.k]=String(n);});
+      save();render(2);render(3);var s=g("info-st");if(s)s.innerHTML=infoStatus();
+    }).catch(function(){_infoBusy=false;var s=g("info-st");if(s)s.innerHTML=infoStatus();});
+  var s=g("info-st");if(s)s.innerHTML=infoStatus();
+}
+// the device types on site (section 3 "on site" counts, filled from the station register where the site has one): each needs a map
+function mapTypesNeeded(){return DTYPES.filter(function(t){return (parseInt(A.dev.on[t.k],10)||0)>0;});}
+
+// ── section 2: statutory documentation ────────────────────────────────
+function certFlag(c){return c.st&&c.st!==CERT_ST[0]||(c.exp&&c.exp<A.date);}
+function r2(){
+  var h="<div class='sub' style='margin-top:0'>1. Statutory documents in the site file</div><div class='hint'>Each certificate must be in the file and current (not expired). Photograph every certificate.</div>";
+  CERTS.forEach(function(c){var k="certs."+c[0],v=A.certs[c[0]],fl=certFlag(v);
+    h+="<div class='"+(!v.st?"item":fl?"item flag":"item ok")+"'><div class='t'>"+esc(c[1])+tag(fl)+"</div>"+
+      "<div class='row r2'>"+fld("Status",fSel(k+".st",CERT_ST,"Select...",2))+fld("Expiry date on the certificate",fInp(k+".exp","date","","data-r='2'"))+"</div>"+
+      (v.exp&&v.exp<A.date&&v.st===CERT_ST[0]?"<div class='warn'>The expiry date is before the audit date - this certificate has expired.</div>":"")+
+      (v.st==="Missing"?"":fPh(k+".ph",2,"Photograph the certificate",v.st?1:0))+fCm(k,2)+"</div>";});
+
+  h+="<div class='sub'>2. Documentation prepared by the technician</div>";
+  // 2.1 site maps
+  // Larry, 18/12/2026: no comparison on the phone - every page of every map is photographed and the office compares it with its own maps
+  h+="<div class='t' style='font-weight:bold;margin:8px 0 4px'>2.1 Site maps</div><div class='hint'>Add every map that is in the site file, and any map that should be there but is missing. Photograph <b>every page</b> of each map: lay it flat and fill the screen, so the station numbers can be read. The office compares the photos with its own maps.</div>";
+  var need=mapTypesNeeded();
+  if(need.length)h+="<div class='hint'>Devices on site need a map for: "+need.map(function(t){return esc(t.name);}).join(", ")+".</div>";
+  A.maps.forEach(function(m,i){var k="maps."+i,t=dtype(m.type),fl=m.st&&m.st!==MAP_ST[0],pg=parseInt(m.pages,10)||0;
+    h+="<div class='"+itemCls(m.st,MAP_ST[0])+"'><button class='delb' data-act='del' data-k='maps' data-i='"+i+"' data-s='2'>Remove</button>"+
+      "<div class='t'>Map "+(i+1)+(t?": "+esc(t.name):"")+tag(fl)+"</div>"+
+      "<div class='row r2'>"+fld("Equipment type",fSel(k+".type",DTYPES.map(function(d){return [d.k,d.name];}),"Select the map...",2))+fld("Map in the site file",fSel(k+".st",MAP_ST,"Select...",2))+"</div>";
+    if(m.st&&m.st!=="Missing")
+      h+=fld("Number of pages in the file for this map",fSel(k+".pages",[1,2,3,4,5,6,7,8,9,10,11,12],"Select...",2))+
+        fPh(k+".ph",2,"Photograph the map - one photo per page",pg||1);
+    h+=fCm(k,2)+"</div>";});
+  h+="<button class='addb' data-act='addmap'>+ Add a site map</button>";
+
+  // 2.2 approved chemicals list  +  2.3 MSDS and labels
+  var c=A.chem;
+  h+="<div class='"+itemCls(c.st,DOC_ST[0])+"' style='margin-top:12px'><div class='t'>2.2 Approved chemicals list"+tag(c.st&&c.st!==DOC_ST[0])+"</div>"+
+    "<div class='row'>"+fld("List in the site file",fSel("chem.st",DOC_ST,"Select...",2))+"</div>"+
+    (c.st==="Missing"?"":fPh("chem.ph",2,"Photograph the list in the file",c.st?1:0))+
+    "<div class='hint'>Select every material used on this site (or that may be used). Check the registration number (L-number) on the site list against the office number shown here.</div>"+
+    "<select data-add='chem'><option value=''>+ Add a material used on site...</option>"+CHEMS.map(function(x,i){return "<option value='"+i+"'>"+esc(x.name)+" - "+esc(x.ln)+"</option>";}).join("")+"</select>";
+  c.mats.forEach(function(m,i){var k="chem.mats."+i,bad=(m.ok&&m.ok!=="Correct")||m.msds==="Missing"||m.label==="Missing";
+    h+="<div class='"+(bad?"item flag":"item")+"' style='margin-top:8px'><button class='delb' data-act='del' data-k='chem.mats' data-i='"+i+"' data-s='2'>Remove</button>"+
+      "<div class='t'>"+esc(m.name)+tag(bad)+"<br><span class='reg'>Office L-number: "+esc(m.ln)+"</span></div>"+
+      "<div class='row'>"+fld("L-number on the site list",fSel(k+".ok",["Correct","Incorrect","Material not on the site list"],"Select...",2))+"</div>"+
+      "<div class='lbl' style='margin-top:6px'>2.3 Material safety data sheet (MSDS)</div>"+fSel(k+".msds",["In the file","Missing"],"Select...",2)+
+      (m.msds==="In the file"?fPh(k+".msdsPh",2,"Photograph the MSDS",1):"")+
+      "<div class='lbl' style='margin-top:8px'>2.3 Container label</div>"+fSel(k+".label",["In the file","Missing"],"Select...",2)+
+      (m.label==="In the file"?fPh(k+".labelPh",2,"Photograph the label",1):"")+"</div>";});
+  h+="<div class='lbl' style='margin-top:8px'>Comments - 2.2 approved chemicals list</div>"+fCm("chem",2)+
+     "<div class='lbl' style='margin-top:8px'>Comments - 2.3 MSDS and labels</div>"+fCm("msds",2)+"</div>";
+
+  // 2.4 service reports
+  var r=A.reports,rn=r.n===""?null:+r.n;
+  h+="<div class='"+(rn===null?"item":rn===6?"item ok":"item flag")+"'><div class='t'>2.4 The six most recent monthly / weekly service reports"+tag(rn!==null&&rn<6)+"</div>"+
+    "<div class='row'>"+fld("How many of the six are in the file?",fSel("reports.n",[0,1,2,3,4,5,6].map(function(n){return [n,n+" of 6"];}),"Select...",2))+"</div>"+
+    (rn?fPh("reports.ph",2,"Photograph each report",rn):"")+fCm("reports",2)+"</div>";
+
+  // 2.5 open CARs
+  var oc=(A.info&&A.info.openCars)||null,cf=false,ch="";
+  if(oc&&oc.length){ch="<div class='hint'>"+oc.length+" Corrective Action Report"+(oc.length>1?"s are":" is")+" open at this customer. Each must be in the file.</div>";
+    oc.forEach(function(x){var it=A.cars.items[x.carNo]||(A.cars.items[x.carNo]={inFile:"",ph:[]}),k="cars.items."+x.carNo;if(it.inFile==="No")cf=true;
+      ch+="<div class='"+(it.inFile==="No"?"item flag":"item")+"'><div class='t'>"+esc(x.carNo)+" <small>raised "+esc(dmy(x.raised))+" - "+esc([x.deviceId,x.observation,x.location].filter(Boolean).join(", "))+"</small></div>"+
+        fSel(k+".inFile",["Yes","No"],"In the site file? Select...",2)+(it.inFile==="Yes"?fPh(k+".ph",2,"Photograph the CAR",1):"")+"</div>";});}
+  else if(oc)ch="<div class='hint'>The office shows no open Corrective Action Reports for this customer.</div>"+fld("Open CARs found in the file anyway",fSel("cars.manualN",[0,1,2,3,4,5,6,7,8,9,10],"Select...",2))+(+A.cars.manualN?fPh("cars.ph",2,"Photograph each CAR",+A.cars.manualN):"");
+  else ch="<div class='warn'>The office's list of open CARs is not loaded. Count the open CARs in the file and photograph each one.</div>"+fld("Open CARs in the file",fSel("cars.manualN",[0,1,2,3,4,5,6,7,8,9,10],"Select...",2))+(+A.cars.manualN?fPh("cars.ph",2,"Photograph each CAR",+A.cars.manualN):"");
+  h+="<div class='"+(cf?"item flag":"item")+"'><div class='t'>2.5 Open Corrective Action Reports"+tag(cf)+"</div>"+ch+fCm("cars",2)+"</div>";
+
+  // 2.6 departmental checklist
+  var k6=A.checklist;
+  h+="<div class='"+itemCls(k6.st,CHK_ST[0])+"'><div class='t'>2.6 Departmental checklist"+tag(k6.st&&k6.st!==CHK_ST[0])+"</div>"+
+    fSel("checklist.st",CHK_ST,"Select...",2)+(k6.st==="Missing"?"":fPh("checklist.ph",2,"Photograph the checklist",k6.st?1:0))+fCm("checklist",2)+"</div>";
+
+  // 2.7 audits
+  var a7=A.audits,an=a7.n===""?null:+a7.n,prev=(A.info&&A.info.audits)||[];
+  h+="<div class='"+(an===null?"item":an===3?"item ok":"item flag")+"'><div class='t'>2.7 Our three most recent audit reports"+tag(an!==null&&an<3)+"</div>"+
+    (prev.length?"<div class='hint'>Office record of earlier audits: "+prev.map(function(x){return esc(dmy(x.date))+" ("+esc(x.auditNo)+")";}).join(", ")+"</div>":"")+
+    "<div class='row'>"+fld("How many of the three are in the file?",fSel("audits.n",[0,1,2,3].map(function(n){return [n,n+" of 3"];}),"Select...",2))+"</div>"+
+    (an?fPh("audits.ph",2,"Photograph each audit report",an):"")+fCm("audits",2)+"</div>";
+  g("s2").innerHTML=h;
+}
+
+// ── section 3: pest management devices ────────────────────────────────
+function lastCounts(t){   // this device type's "on site" count on each of the latest three service reports
+  return ((A.info&&A.info.reports)||[]).map(function(r){var n=0,hit=false;(r.devices||[]).forEach(function(d){if(t.re.test(d.d)){n+=+d.n||0;hit=true;}});return hit?n:null;});
+}
+function failures(){return A.dev.checks.filter(function(c){return c.type&&c.no&&c.res&&!isOk(c.res);});}
+function devId(c){return c.type+c.no;}
+function r3(){
+  var reps=(A.info&&A.info.reports)||[],h="";
+  h+="<div class='sub' style='margin-top:0'>1. Devices on the latest three service reports</div>";
+  if(reps.length){
+    h+="<table class='tb'><tr><th>Service report</th><th>Devices serviced (on site)</th></tr>"+reps.map(function(r){
+      return "<tr><td>"+esc(dmy(r.date))+"<br>"+esc(r.reportNo)+"<br><small>"+esc(r.tech||"")+"</small></td><td>"+((r.devices||[]).map(function(d){return esc(d.d)+": <b>"+esc(d.n)+"</b>";}).join("<br>")||"No devices recorded")+"</td></tr>";}).join("")+"</table>";
+    if(reps.length<3)h+="<div class='hint'>Only "+reps.length+" report"+(reps.length>1?"s":"")+" with devices held by the office for this site so far.</div>";
+  }else{
+    h+="<div class='warn'>"+(A.info?"The office holds no service reports with devices for this site yet.":"The service report counts are not loaded.")+" Enter the bait station counts from the three latest reports in the file.</div>"+
+       fld("Counts on the three latest reports in the file",fInp("dev.manual","text","e.g. Interior 24 / 24 / 23, Exterior 30 / 30 / 30"));
+  }
+  h+="<div class='row' style='margin-top:8px'>"+fld("Do the reports agree with the site map?",fSel("dev.agree",["Yes","No"],"Select...",3))+"</div>"+
+     fld("Comments"+(A.dev.agree==="No"?" <span style='color:#c0392b'>(required - what differs)</span>":""),fTa("dev.agreeNote","e.g. Map shows 24 interior stations, reports show 23"));
+
+  h+="<div class='sub'>2. Walk-around - devices checked</div><div class='hint'>Check devices at random on the walk-around. Choose the device type and number, then the result.</div>";
+  A.dev.checks.forEach(function(c,i){var k="dev.checks."+i,t=dtype(c.type),bad=c.res&&!isOk(c.res);
+    h+="<div class='"+(!c.res?"item":bad?"item flag":"item ok")+"'><button class='delb' data-act='del' data-k='dev.checks' data-i='"+i+"' data-s='3'>Remove</button>"+
+      "<div class='t'>"+(t&&c.no?esc(devId(c))+" <small>"+esc(t.name)+"</small>":"Device "+(i+1))+(bad?"<span class='flagtag'>FAILURE</span>":"")+"</div>"+
+      "<div class='row r2'>"+fld("Device type",fSel(k+".type",DTYPES.map(function(d){return [d.k,d.name];}),"Select...",3))+
+        fld("Number",(function(){var v=String(c.no||"");return "<select data-k='"+k+".no' data-r='3'><option value=''>Select...</option>"+NUMS.replace("<option>"+v+"</option>","<option selected>"+v+"</option>")+"</select>";})())+"</div>"+
+      (t?"<div class='row'>"+fld("Result",fSel(k+".res",RESULTS[t.pest],"Select...",3))+"</div>":"")+
+      (bad?fInp(k+".note","text","Where is it and what was found?"):"")+
+      fPh(k+".ph",3,"Take photo",0)+"</div>";});
+  h+="<button class='addb' data-act='addcheck'>+ Add a device checked</button>";
+
+  var f=failures();
+  h+="<div class='sub'>Summary</div><table class='tb'><tr><th>Device</th><th>On site</th><th>Serviced - latest 3 services</th><th>Checked</th><th>Failures</th></tr>";
+  DTYPES.forEach(function(t){var lc=lastCounts(t),n=A.dev.checks.filter(function(c){return c.type===t.k&&c.no&&c.res;}).length,nf=f.filter(function(c){return c.type===t.k;}).length;
+    h+="<tr><td>"+esc(t.name)+"</td><td>"+fInp("dev.on."+t.k,"number","0","min='0' inputmode='numeric'")+"</td><td>"+(lc.length?lc.map(function(x){return x===null?"-":x;}).join(" / "):"-")+"</td><td>"+n+"</td><td class='"+(nf?"bad":"")+"'>"+nf+"</td></tr>";});
+  h+="</table>";
+  if(f.length){
+    h+="<div class='errs' style='margin-top:6px'><b>Failures identified:</b><ol>"+f.map(function(c){return "<li>"+esc(devId(c))+" - "+esc(c.res)+(c.note?" ("+esc(c.note)+")":"")+"</li>";}).join("")+"</ol></div>"+
+       "<button class='subbtn wa' data-act='wa'>"+(A.dev.waCount===f.length?"✔ Sent - send the failures to the WhatsApp group again":"Send the failures to the WhatsApp group")+"</button>"+
+       "<div class='hint'>Opens WhatsApp with the failures filled in - pick the Organic Pest Prevention group and press send.</div>";
+  }
+  g("s3").innerHTML=h;
+}
+function waText(){
+  var f=failures();
+  return "*Audit failures - "+custName()+(siteName()?" - "+siteName():"")+"*\n"+dmy(A.date)+", audit "+A.no+"\n"+
+    f.map(function(c,i){var t=dtype(c.type);return (i+1)+". "+devId(c)+" ("+t.name+"): "+c.res+(c.note?" - "+c.note:"");}).join("\n")+
+    "\nAudited by "+(L.TD[A.auditor]||"");
+}
+function sendWa(){
+  var f=failures(),text=waText(),files=[];
+  A.dev.waCount=f.length;save();render(3);
+  try{
+    f.forEach(function(c){(c.ph||[]).forEach(function(id){var p=PH[id];if(!p)return;var b=atob(p.data.split(",")[1]),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
+      files.push(new File([u],devId(c)+"-"+files.length+".jpg",{type:"image/jpeg"}));});});
+    if(files.length&&navigator.canShare&&navigator.canShare({files:files})){navigator.share({files:files,text:text}).catch(function(){});return;}
+  }catch(e){}
+  window.open("https://wa.me/?text="+encodeURIComponent(text),"_blank");
+}
+
+// ── section 4: observations and recommendations ───────────────────────
+function r4(){
+  var h="";
+  A.recs.forEach(function(r,i){var k="recs."+i;
+    h+="<div class='item'><button class='delb' data-act='del' data-k='recs' data-i='"+i+"' data-s='4'>Remove</button><div class='t'>Recommendation "+(i+1)+"</div>"+
+      "<div class='row r2'>"+fld("Type",fSel(k+".type",REC_TYPES,"Select type",4))+
+        fld("Department",fSel(k+".dept",A.depts,A.depts.length?"Select department":"Add a department first",4))+"</div>"+
+      "<button type='button' class='pbtn lt' data-act='adddept' data-i='"+i+"'>+ Add department</button>";
+    if(r.type==="Devices"){
+      h+="<div style='border:1px solid #b9d6c2;border-radius:5px;padding:7px;margin-top:8px;background:#f7faf8'>";
+      (r.devs||[]).forEach(function(d,j){var dk=k+".devs."+j;
+        h+="<div style='border-bottom:1px dashed #cfe0d5;padding:5px 0'>"+(r.devs.length>1?"<button class='delb' data-act='del' data-k='"+k+".devs' data-i='"+j+"' data-s='4'>Remove</button>":"")+
+          "<div class='row r2'>"+fSel(dk+".dt",REC_DEV,"Device type",4)+fSel(dk+".ft",REC_FAIL,"Failure type",4)+"</div>"+
+          "<select data-add='"+dk+".nos'><option value=''>Device no. - select...</option>"+NUMS+"</select><div>"+
+          (d.nos||[]).map(function(n,x){return "<span class='chip' data-act='delno' data-k='"+dk+".nos' data-i='"+x+"'>"+esc(n)+" ×</span>";}).join("")+"</div></div>";});
+      h+="<button type='button' class='pbtn lt' style='margin-top:6px' data-act='adddev' data-i='"+i+"'>+ Add device</button></div>";
+    }
+    h+=fPh(k+".ph",4,"Take photo",0)+"<div style='margin-top:6px'>"+fTa(k+".notes","Enter the observation and recommendation...")+"</div></div>";});
+  h+="<button class='addb' data-act='addrec'>+ Add recommendation</button>";
+  g("s4").innerHTML=h;
+}
+
+// ── section 5: equipment installed / consumables used ─────────────────
+function r5(){
+  var h="";
+  A.equip.forEach(function(e,i){var k="equip."+i,ln=regOf(e.item);
+    h+="<div class='item'><button class='delb' data-act='del' data-k='equip' data-i='"+i+"' data-s='5'>Remove</button><div class='t'>Item "+(i+1)+"</div>"+
+      "<div class='row r2'>"+fld("Category",fSel(k+".cat",L.EQUIP_CATS||[],"Select category",5))+fld("Item",fSel(k+".item",(L.EQUIP_MATS||{})[e.cat]||[],e.cat?"Select item":"Select the category first",5))+"</div>"+
+      (ln?"<span class='reg'>Reg no: "+esc(ln)+"</span>":"")+
+      "<div class='row r2'>"+fld("Qty",fInp(k+".qty","number","0","min='0' inputmode='decimal'"))+fld("Method",fSel(k+".meth",METHS,"--"))+"</div></div>";});
+  h+="<button class='addb' data-act='addequip'>+ Add item</button>";
+  g("s5").innerHTML=h;
+}
+
+// ── section 6: quotation requests ─────────────────────────────────────
+function r6(){
+  var h="";
+  A.quotes.forEach(function(q,i){var k="quotes."+i;
+    h+="<div class='item'><button class='delb' data-act='del' data-k='quotes' data-i='"+i+"' data-s='6'>Remove</button><div class='t'>Quotation request "+(i+1)+"</div>"+
+      "<div class='row r2'>"+fld("Area",fInp(k+".area","text","e.g. Kitchen"))+fld("Category",fSel(k+".cat",L.QUOTE_CATS||[],"Select category",6))+"</div>"+
+      "<div class='row r2'>"+fld("Item",fSel(k+".item",(L.QUOTE_MATS||{})[q.cat]||[],q.cat?"Select item":"Select the category first"))+fld("Qty",fInp(k+".qty","number","0","min='0' inputmode='numeric'"))+"</div></div>";});
+  h+="<button class='addb' data-act='addquote'>+ Add quotation request</button>"+
+    "<div class='row r2' style='margin-top:10px'>"+fld("To the attention of",fInp("qAttn","text","Contact person name"))+fld("Email address",fInp("qEmail","email","email@company.co.za"))+"</div>"+
+    "<div class='row'>"+fld("Notes to office",fTa("qNotes","Any additional notes for the office regarding this quotation request..."))+"</div>";
+  g("s6").innerHTML=h;
+}
+
+// ── section 7: sign-off ───────────────────────────────────────────────
+function techOpts(){var o=[];Object.keys(L.TD).forEach(function(k){if(/larry/i.test(L.TD[k])&&Q.get("test")!=="1")return;o.push([k,L.TD[k]]);});return o;}
+function r7(){
+  g("s7").innerHTML=
+    "<div class='row r2'>"+fld("Auditor",fSel("auditor",techOpts(),"Select auditor...",7))+fld("PCO Reg No.","<input readonly value=\""+esc(A.auditor||"")+"\">")+"</div>"+
+    "<div class='row'>"+fld("Customer confirmation name",fInp("ccnf","text","Print full name"))+"</div>"+
+    "<div class='row r2'>"+fld("Customer contact email",fInp("cemail","email","manager@company.co.za"))+fld("Customer contact cell",fInp("ccell","tel","e.g. 082 000 0000"))+"</div>";
+}
+var RENDER={1:r1,2:r2,3:r3,4:r4,5:r5,6:r6,7:r7};
+function render(n){if(RENDER[n])RENDER[n]();flagBox();}
+function renderAll(){g("ano").textContent=A.no;[1,2,3,4,5,6,7].forEach(function(n){RENDER[n]();});flagBox();sigClear();g("m-sub").innerHTML="";}
+
+// ── red flags and validation ──────────────────────────────────────────
+function flags(a){
+  a=a||A;var f=[];
+  CERTS.forEach(function(c){var v=a.certs[c[0]],nm=c[1].replace(/^[\d.]+\s*/,"");
+    if(v.st==="Missing")f.push(nm+": MISSING");else if(v.st==="Present but expired"||(v.exp&&v.exp<a.date))f.push(nm+": EXPIRED"+(v.exp?" ("+dmy(v.exp)+")":""));});
+  a.maps.forEach(function(m){var t=dtype(m.type);if(m.st&&m.st!==MAP_ST[0])f.push("Site map - "+(t?t.name:"map")+": "+m.st.toUpperCase());});
+  if(a.chem.st&&a.chem.st!==DOC_ST[0])f.push("Approved chemicals list: "+a.chem.st.toUpperCase());
+  a.chem.mats.forEach(function(m){
+    if(m.ok==="Incorrect")f.push(m.name+": L-number on the site list is INCORRECT (office "+m.ln+")");
+    if(m.ok==="Material not on the site list")f.push(m.name+": NOT ON the approved chemicals list in the file");
+    if(m.msds==="Missing")f.push(m.name+": MSDS MISSING");if(m.label==="Missing")f.push(m.name+": container label MISSING");});
+  if(a.reports.n!==""&&+a.reports.n<6)f.push("Service reports: only "+a.reports.n+" of the 6 most recent are in the file");
+  Object.keys(a.cars.items).forEach(function(no){if(a.cars.items[no].inFile==="No")f.push("Open "+no+" is NOT in the file");});
+  if(a.checklist.st&&a.checklist.st!==CHK_ST[0])f.push("Departmental checklist: "+a.checklist.st.toUpperCase());
+  if(a.audits.n!==""&&+a.audits.n<3)f.push("Audit reports: only "+a.audits.n+" of the 3 most recent are in the file");
+  if(a.dev.agree==="No")f.push("Device counts on the service reports do NOT agree with the site map");
+  return f;
+}
+function flagBox(){
+  var f=flags(),n=failures().length;
+  g("flagbox").innerHTML=(f.length?"<div class='errs'><b>"+f.length+" red flag"+(f.length>1?"s":"")+" on this audit</b><ol>"+f.map(function(x){return "<li>"+esc(x)+"</li>";}).join("")+"</ol></div>":"")+
+    (n?"<div class='errs' style='margin-top:6px'><b>"+n+" device failure"+(n>1?"s":"")+" found on the walk-around</b></div>":"");
+}
+function needCm(o,what,errs){if(!o.cm)errs.push(what+": select Comments or No comments");else if(o.cm==="Comments"&&!String(o.ct||"").trim())errs.push(what+": enter the comments (or select No comments)");}
+function validate(requireSig){
+  var e=[],cust=custName();
+  if(!cust)e.push("Section 1: the customer must be selected");
+  if(A.sites.length>1&&!A.site)e.push("Section 1: the site / premises must be selected - this customer has more than one site");
+  if(!A.date)e.push("Section 1: the date must be entered");else if(A.date>todayISO())e.push("Section 1: the date is in the future");
+  if(!A.tin)e.push("Section 1: time in must be entered");if(!A.tout)e.push("Section 1: time out must be entered");
+  if(A.tin&&A.tout&&A.tout<=A.tin)e.push("Section 1: time out cannot be earlier than or equal to time in");
+  CERTS.forEach(function(c){var v=A.certs[c[0]],nm=c[1];
+    if(!v.st)e.push(nm+": select the status");else if(v.st!=="Missing"&&!v.ph.length)e.push(nm+": photograph the certificate");
+    needCm(v,nm,e);});
+  if(!A.maps.length)e.push("2.1 Site maps: add at least one map (or the map that is missing)");
+  A.maps.forEach(function(m,i){var nm="2.1 Site map "+(i+1),pg=parseInt(m.pages,10)||0,n=(m.ph||[]).length;
+    if(!m.type)e.push(nm+": select the equipment type");if(!m.st)e.push(nm+": select whether it is in the file, out of date or missing");
+    else if(m.st!=="Missing"){if(!pg)e.push(nm+": select the number of pages in the file");
+      else if(n<pg)e.push(nm+": photograph every page - "+pg+" page"+(pg>1?"s":"")+", "+n+" photo"+(n===1?"":"s")+" taken");}
+    needCm(m,nm,e);});
+  mapTypesNeeded().forEach(function(t){if(!A.maps.some(function(m){return m.type===t.k;}))e.push("2.1 Site maps: there are "+t.name+" on site - add that map, or record it as missing");});
+  if(!A.chem.st)e.push("2.2 Approved chemicals list: select the status");else if(A.chem.st!=="Missing"&&!A.chem.ph.length)e.push("2.2 Approved chemicals list: photograph the list in the file");
+  if(!A.chem.mats.length)e.push("2.2 Approved chemicals list: select the materials used on site");
+  A.chem.mats.forEach(function(m){
+    if(!m.ok)e.push("2.2 "+m.name+": confirm the L-number on the site list");
+    if(!m.msds)e.push("2.3 "+m.name+": is the MSDS in the file?");else if(m.msds==="In the file"&&!(m.msdsPh||[]).length)e.push("2.3 "+m.name+": photograph the MSDS");
+    if(!m.label)e.push("2.3 "+m.name+": is the container label in the file?");else if(m.label==="In the file"&&!(m.labelPh||[]).length)e.push("2.3 "+m.name+": photograph the label");});
+  needCm(A.chem,"2.2 Approved chemicals list",e);needCm(A.msds,"2.3 MSDS and labels",e);
+  if(A.reports.n==="")e.push("2.4 Service reports: select how many of the six are in the file");else if(A.reports.ph.length<+A.reports.n)e.push("2.4 Service reports: photograph each report in the file ("+A.reports.ph.length+" of "+A.reports.n+" taken)");
+  needCm(A.reports,"2.4 Service reports",e);
+  var oc=(A.info&&A.info.openCars)||[];
+  if(oc.length)oc.forEach(function(x){var it=A.cars.items[x.carNo]||{};if(!it.inFile)e.push("2.5 "+x.carNo+": is it in the site file?");else if(it.inFile==="Yes"&&!(it.ph||[]).length)e.push("2.5 "+x.carNo+": photograph the CAR");});
+  else{if(A.cars.manualN==="")e.push("2.5 Open CARs: select how many are in the file");else if(A.cars.ph.length<+A.cars.manualN)e.push("2.5 Open CARs: photograph each CAR in the file");}
+  needCm(A.cars,"2.5 Open CARs",e);
+  if(!A.checklist.st)e.push("2.6 Departmental checklist: select the status");else if(A.checklist.st!=="Missing"&&!A.checklist.ph.length)e.push("2.6 Departmental checklist: photograph the checklist");
+  needCm(A.checklist,"2.6 Departmental checklist",e);
+  if(A.audits.n==="")e.push("2.7 Audit reports: select how many of the three are in the file");else if(A.audits.ph.length<+A.audits.n)e.push("2.7 Audit reports: photograph each audit report in the file");
+  needCm(A.audits,"2.7 Audit reports",e);
+  if(!A.dev.agree)e.push("Section 3: do the service reports agree with the site map? Select Yes or No");
+  if(A.dev.agree==="No"&&!String(A.dev.agreeNote||"").trim())e.push("Section 3: record what differs between the reports and the site map");
+  if(!A.dev.checks.length)e.push("Section 3: add the devices checked on the walk-around");
+  A.dev.checks.forEach(function(c,i){if(!c.type||!c.no||!c.res)e.push("Section 3: device "+(i+1)+" - complete the type, number and result (or remove it)");});
+  var seen={};A.dev.checks.forEach(function(c){if(c.type&&c.no){var id=devId(c);if(seen[id])e.push("Section 3: "+id+" is entered twice");seen[id]=1;}});
+  var nf=failures().length;if(nf&&A.dev.waCount!==nf)e.push("Section 3: send the failures to the WhatsApp group");
+  A.recs.forEach(function(r,i){if(!r.type)e.push("Section 4: recommendation "+(i+1)+" - select the type (or remove it)");else if(!String(r.notes||"").trim()&&!(r.ph||[]).length)e.push("Section 4: recommendation "+(i+1)+" - enter the recommendation (or remove it)");});
+  A.equip.forEach(function(q,i){if(!q.item||!(+q.qty>0))e.push("Section 5: item "+(i+1)+" - select the item and enter the quantity (or remove it)");});
+  A.quotes.forEach(function(q,i){if(!q.item||!(+q.qty>0))e.push("Section 6: quotation request "+(i+1)+" - select the item and enter the quantity (or remove it)");});
+  if(A.quotes.length&&A.qEmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(A.qEmail.trim()))e.push("Section 6: the email address is not valid");
+  if(!A.auditor)e.push("Section 7: the auditor must be selected");
+  if(!String(A.ccnf||"").trim())e.push("Section 7: the customer confirmation name must be printed");
+  var em=String(A.cemail||"").trim();
+  if(!em&&!String(A.ccell||"").trim())e.push("Section 7: enter the customer's email address or cell number");
+  else if(em&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))e.push("Section 7: the customer contact email address is not valid");
+  if(requireSig&&!sigDrawn)e.push("Section 7: the customer signature must be captured");
+  return e;
+}
+
+// ── signature pads ────────────────────────────────────────────────────
+var sigDrawn=false;
+function padInit(cv,onDraw){
+  var cx=cv.getContext("2d"),down=false;
+  function size(){var dpr=window.devicePixelRatio||1,w=cv.offsetWidth||480;cv.width=w*dpr;cv.height=130*dpr;cx.setTransform(dpr,0,0,dpr,0,0);cx.strokeStyle="#1a2e1a";cx.lineWidth=2;cx.lineCap="round";cx.lineJoin="round";}
+  function pt(e){var r=cv.getBoundingClientRect(),t=e.touches?e.touches[0]:e;return {x:t.clientX-r.left,y:t.clientY-r.top};}
+  function start(e){if(e.touches)e.preventDefault();down=true;var p=pt(e);cx.beginPath();cx.moveTo(p.x,p.y);}
+  function move(e){if(!down)return;if(e.touches)e.preventDefault();var p=pt(e);cx.lineTo(p.x,p.y);cx.stroke();cv.classList.add("signed");onDraw();}
+  function end(){down=false;}
+  cv.addEventListener("mousedown",start);cv.addEventListener("mousemove",move);cv.addEventListener("mouseup",end);cv.addEventListener("mouseleave",end);
+  cv.addEventListener("touchstart",start,{passive:false});cv.addEventListener("touchmove",move,{passive:false});cv.addEventListener("touchend",end);
+  size();return {clear:function(){size();cv.classList.remove("signed");}};
+}
+var _pad=null;
+function sigClear(){if(!_pad)_pad=padInit(g("sigc"),function(){sigDrawn=true;});else _pad.clear();sigDrawn=false;}
+
+// ── the audit report (PDF) ────────────────────────────────────────────
+function buildPDF(a){
+  if(!window.jspdf)return null;
+  var doc=new window.jspdf.jsPDF({unit:"mm",format:"a4",compress:true}),M=12,CW=186,y=M;
+  var fl=flags(a),fails=a.dev.checks.filter(function(c){return c.type&&c.no&&c.res&&!isOk(c.res);});
+  function need(h){if(y+h>284){doc.addPage();y=M;}}
+  function bar(t){need(14);doc.setFillColor(26,92,56);doc.rect(M,y,CW,6,"F");doc.setTextColor(255);doc.setFont("helvetica","bold");doc.setFontSize(9);doc.text(t,M+2,y+4.2);y+=8;doc.setTextColor(30);}
+  function sub(t){need(9);doc.setFont("helvetica","bold");doc.setFontSize(8.5);doc.setTextColor(26,92,56);doc.text(t,M,y+3.5);y+=5.5;doc.setTextColor(30);}
+  function kv(pairs){doc.setFontSize(8);
+    for(var i=0;i<pairs.length;i+=2){var h=4;[pairs[i],pairs[i+1]].forEach(function(p){if(p)h=Math.max(h,doc.splitTextToSize(String(p[1]||"-"),CW/2-36).length*3.6);});need(h+2);
+      [pairs[i],pairs[i+1]].forEach(function(p,j){if(!p)return;var x=M+j*CW/2;doc.setFont("helvetica","bold");doc.text(p[0]+":",x,y+3.2);doc.setFont("helvetica","normal");doc.text(doc.splitTextToSize(String(p[1]||"-"),CW/2-36),x+34,y+3.2);});y+=h+1.6;}
+    y+=1;}
+  function note(t,indent){if(!t)return;doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(60);
+    doc.splitTextToSize(String(t),CW-(indent||4)-2).forEach(function(l){need(4);doc.text(l,M+(indent||4),y+3);y+=3.7;});doc.setTextColor(30);y+=0.8;}
+  function line(label,status,bad,extra){
+    doc.setFontSize(8.5);doc.setFont("helvetica","bold");var ls=doc.splitTextToSize(String(label),CW-66),ss=status?doc.splitTextToSize(String(status),60):[];
+    var h=Math.max(ls.length,ss.length)*4+1.5;need(h+3);
+    doc.setTextColor(30);doc.text(ls,M+1,y+3.6);
+    if(status){if(bad){doc.setFillColor(192,57,43);doc.rect(M+CW-63,y,63,ss.length*4+1.2,"F");doc.setTextColor(255);}else doc.setTextColor(26,92,56);
+      doc.text(ss,M+CW-62,y+3.6);doc.setTextColor(30);}
+    y+=h;if(extra)note(extra);
+  }
+  function rule(){doc.setDrawColor(215);doc.setLineWidth(0.2);doc.line(M,y,M+CW,y);y+=1.5;}
+  function cm(o){if(o&&o.cm==="Comments"&&o.ct)note("Comments: "+o.ct);else if(o&&o.cm)note("No comments");}
+  function pics(ids,cap){
+    ids=(ids||[]).filter(function(id){return PH[id];});if(!ids.length)return;
+    var bw=(CW-4)/2,bh=66;
+    for(var i=0;i<ids.length;i+=2){var row=[ids[i],ids[i+1]].filter(Boolean).map(function(id){var p=PH[id],sc=Math.min(bw/p.w,bh/p.h);return {p:p,w:p.w*sc,h:p.h*sc};});
+      var rh=Math.max.apply(null,row.map(function(r){return r.h;}));need(rh+3);
+      row.forEach(function(r,j){try{doc.addImage(r.p.data,"JPEG",M+j*(bw+4),y,r.w,r.h,undefined,"FAST");}catch(e){}});y+=rh+2.5;}
+  }
+  function tbl(hd,ws,rows){
+    var xs=[M];ws.forEach(function(w){xs.push(xs[xs.length-1]+CW*w);});
+    need(12);doc.setFillColor(26,92,56);doc.rect(M,y,CW,5,"F");doc.setTextColor(255);doc.setFont("helvetica","bold");doc.setFontSize(7.5);
+    hd.forEach(function(t,i){doc.text(t,xs[i]+1,y+3.5);});y+=5;doc.setFont("helvetica","normal");
+    rows.forEach(function(r,ri){var cells=r.map(function(c,i){return doc.splitTextToSize(String(c==null?"":c),CW*ws[i]-2);}),h=Math.max.apply(null,cells.map(function(c){return c.length;}))*3.5+1.5;
+      need(h);if(ri%2===0){doc.setFillColor(240,247,243);doc.rect(M,y,CW,h,"F");}
+      doc.setTextColor(r._bad?192:30,r._bad?57:30,r._bad?43:30);cells.forEach(function(c,i){doc.text(c,xs[i]+1,y+3.3);});y+=h;});
+    doc.setTextColor(30);y+=2;
+  }
+  // header
+  try{if(L.LOGO)doc.addImage("data:image/png;base64,"+L.LOGO,"PNG",M,y,42,11);}catch(e){}
+  doc.setFont("helvetica","bold");doc.setFontSize(14);doc.setTextColor(26,92,56);doc.text("SITE AUDIT REPORT",M+CW,y+5,{align:"right"});
+  doc.setFontSize(9);doc.setTextColor(60);doc.text(a.no+"   "+dmy(a.date),M+CW,y+10,{align:"right"});y+=15;
+  doc.setFillColor(fl.length?192:26,fl.length?57:92,fl.length?43:56);doc.rect(M,y,CW,7,"F");doc.setTextColor(255);doc.setFontSize(10);
+  doc.text(fl.length?fl.length+" RED FLAG"+(fl.length>1?"S":"")+" - ACTION REQUIRED":"NO RED FLAGS",M+2,y+4.9);
+  doc.text(fails.length+" device failure"+(fails.length===1?"":"s"),M+CW-2,y+4.9,{align:"right"});y+=9;doc.setTextColor(30);
+  if(fl.length){doc.setFontSize(8);doc.setFont("helvetica","normal");doc.setTextColor(192,57,43);fl.forEach(function(f,i){doc.splitTextToSize((i+1)+". "+f,CW-4).forEach(function(l){need(4);doc.text(l,M+2,y+3);y+=3.7;});});doc.setTextColor(30);y+=2;}
+  var cust=a.custIdx==="NEW"?a.newCust:a.cust,site=nk(a.site)===nk(cust)?"":a.site;
+  bar("1. AUDIT DETAILS");
+  kv([["Customer",cust],["Site / premises",site||"Main premises"],["Address",a.addr],["PCO zone / code",[a.zone,a.code].filter(Boolean).join(" / ")],
+      ["Date",dmy(a.date)],["Time in / out",a.tin+" - "+a.tout],["Auditor",L.TD[a.auditor]||""],["PCO Reg No.",a.auditor]]);
+  bar("2. STATUTORY DOCUMENTATION");
+  sub("1. Statutory documents in the site file");
+  CERTS.forEach(function(c){var v=a.certs[c[0]],bad=v.st!==CERT_ST[0]||(v.exp&&v.exp<a.date);
+    line(c[1],(v.exp&&v.exp<a.date&&v.st===CERT_ST[0]?"Present but expired":v.st)+(v.exp?" - expires "+dmy(v.exp):""),bad);cm(v);pics(v.ph);rule();});
+  sub("2.1 Site maps");
+  a.maps.forEach(function(m){var t=dtype(m.type);line(t?t.name:"Map",m.st,m.st!==MAP_ST[0],m.st&&m.st!=="Missing"&&m.pages?m.pages+" page(s) in the file - photographed for comparison with the office maps":"");cm(m);pics(m.ph);rule();});
+  sub("2.2 Approved chemicals list  /  2.3 MSDS and container labels");
+  line("Approved chemicals list in the site file",a.chem.st,a.chem.st!==DOC_ST[0]);pics(a.chem.ph);
+  if(a.chem.mats.length){var mr=a.chem.mats.map(function(m){var r=[m.name,m.ln,m.ok,m.msds,m.label];r._bad=m.ok!=="Correct"||m.msds==="Missing"||m.label==="Missing";return r;});
+    tbl(["Material used on site","Office L-number","L-number on site list","MSDS","Label"],[0.38,0.14,0.2,0.14,0.14],mr);}
+  cm(a.chem);if(a.msds.cm==="Comments"&&a.msds.ct)note("MSDS and labels - comments: "+a.msds.ct);
+  a.chem.mats.forEach(function(m){var ids=(m.msdsPh||[]).concat(m.labelPh||[]);if(ids.some(function(id){return PH[id];})){need(8);note(m.name+" - MSDS and label",1);pics(ids);}});rule();
+  line("2.4 Six most recent monthly / weekly service reports",a.reports.n+" of 6 in the file",+a.reports.n<6);cm(a.reports);pics(a.reports.ph);rule();
+  var oc=(a.info&&a.info.openCars)||[];
+  if(oc.length){sub("2.5 Open Corrective Action Reports");oc.forEach(function(x){var it=a.cars.items[x.carNo]||{};
+      line(x.carNo+" raised "+dmy(x.raised)+" - "+[x.deviceId,x.observation].filter(Boolean).join(", "),it.inFile==="Yes"?"In the file":"NOT in the file",it.inFile!=="Yes");pics(it.ph);});}
+  else line("2.5 Open Corrective Action Reports",(a.info?"None open at the office; ":"")+(+a.cars.manualN||0)+" in the file",false);
+  cm(a.cars);pics(a.cars.ph);rule();
+  line("2.6 Departmental checklist",a.checklist.st,a.checklist.st!==CHK_ST[0]);cm(a.checklist);pics(a.checklist.ph);rule();
+  line("2.7 Three most recent audit reports",a.audits.n+" of 3 in the file",+a.audits.n<3);cm(a.audits);pics(a.audits.ph);
+  bar("3. PEST MANAGEMENT DEVICES");
+  var reps=(a.info&&a.info.reports)||[];
+  if(reps.length)tbl(["Service report","Date","Technician","Devices serviced (on site)"],[0.16,0.12,0.2,0.52],reps.map(function(r){return [r.reportNo,dmy(r.date),r.tech||"",(r.devices||[]).map(function(d){return d.d+": "+d.n;}).join("; ")];}));
+  else if(a.dev.manual)note("Counts on the three latest service reports in the file: "+a.dev.manual,1);
+  line("Service reports agree with the site map",a.dev.agree,a.dev.agree==="No",a.dev.agreeNote);
+  sub("Summary");
+  tbl(["Device","On site","Serviced - latest 3 services","Checked","Failures"],[0.36,0.12,0.28,0.12,0.12],DTYPES.map(function(t){
+    var lc=reps.map(function(r){var n=0,hit=false;(r.devices||[]).forEach(function(d){if(t.re.test(d.d)){n+=+d.n||0;hit=true;}});return hit?n:"-";});
+    var n=a.dev.checks.filter(function(c){return c.type===t.k;}).length,nf=fails.filter(function(c){return c.type===t.k;}).length;
+    var r=[t.name,a.dev.on[t.k]||"-",lc.join(" / ")||"-",n,nf];r._bad=nf>0;return r;}));
+  sub("Devices checked on the walk-around");
+  tbl(["Device","Type","Result","Detail"],[0.1,0.3,0.3,0.3],a.dev.checks.map(function(c){var r=[c.type+c.no,dtype(c.type).name,c.res,c.note||""];r._bad=!isOk(c.res);return r;}));
+  a.dev.checks.forEach(function(c){if((c.ph||[]).some(function(id){return PH[id];})){need(8);note(c.type+c.no+" - "+c.res,1);pics(c.ph);}});
+  bar("4. OBSERVATIONS AND RECOMMENDATIONS");
+  if(!a.recs.length)note("None recorded.",1);
+  a.recs.forEach(function(r,i){line((i+1)+". "+r.type+(r.dept?" - "+r.dept:""),"",false);
+    (r.type==="Devices"?r.devs||[]:[]).forEach(function(d){if(d.dt||d.ft||(d.nos||[]).length)note([d.dt,d.ft,(d.nos||[]).length?"No. "+d.nos.join(", "):""].filter(Boolean).join(" - "));});
+    note(r.notes);pics(r.ph);rule();});
+  bar("5. EQUIPMENT INSTALLED / CONSUMABLES USED");
+  if(a.equip.length)tbl(["Category","Item","Reg no","Qty","Method"],[0.18,0.44,0.14,0.1,0.14],a.equip.map(function(e){return [e.cat,e.item,regOf(e.item),e.qty,e.meth||""];}));else note("None.",1);
+  bar("6. QUOTATION REQUESTS");
+  if(a.quotes.length){tbl(["Area","Category","Item","Qty"],[0.22,0.2,0.48,0.1],a.quotes.map(function(q){return [q.area,q.cat,q.item,q.qty];}));
+    kv([["Attention",a.qAttn],["Email",a.qEmail]]);if(a.qNotes)note("Notes to office: "+a.qNotes,1);}else note("None.",1);
+  bar("7. SIGN-OFF");
+  kv([["Auditor",L.TD[a.auditor]||""],["PCO Reg No.",a.auditor],["Customer confirmation",a.ccnf],["Customer email",a.cemail],["Customer cell",a.ccell],["Signed",a.sig?(a.submittedAt?stamp(new Date(a.submittedAt)):""):"NOT YET SIGNED"]]);
+  if(a.sig){need(26);try{doc.addImage(a.sig,"PNG",M,y,60,22);}catch(e){}y+=24;}
+  var n=doc.getNumberOfPages();
+  for(var i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(7);doc.setTextColor(120);doc.setFont("helvetica","normal");
+    doc.text("Organic Pest Prevention Services  |  010 900 4109  |  info@organicpest.co.za",M,292);doc.text(a.no+"  -  page "+i+" of "+n,M+CW,292,{align:"right"});}
+  return doc;
+}
+function pdfName(a){var cust=a.custIdx==="NEW"?a.newCust:a.cust;return a.date+"_"+String(cust).replace(/[\/\\:*?"<>|]/g,"-").substring(0,50)+"_"+a.no+".pdf";}
+function downloadPDF(a,unsigned){var doc=buildPDF(a);if(!doc){alert("The PDF library did not load. Check your signal and reopen the page.");return;}doc.save((unsigned?"UNSIGNED_":"")+"Site_Audit_"+pdfName(a));}
+
+// ── sending to the office ─────────────────────────────────────────────
+function summary(a){
+  var cust=a.custIdx==="NEW"?a.newCust:a.cust,fails=a.dev.checks.filter(function(c){return !isOk(c.res);});
+  return {auditNo:a.no,date:a.date,customer:cust,site:nk(a.site)===nk(cust)?"":a.site,address:a.addr,auditor:L.TD[a.auditor]||"",pcoReg:a.auditor,techKey:(L.TKEYS_MAP||{})[a.auditor]||"",
+    timeIn:a.tin,timeOut:a.tout,redFlags:flags(a),devicesChecked:a.dev.checks.length,
+    failures:fails.map(function(c){return c.type+c.no+" - "+c.res+(c.note?" ("+c.note+")":"");}),
+    equipment:a.equip.map(function(e){return {category:e.cat,item:e.item,qty:e.qty,method:e.meth||""};}),
+    recommendations:a.recs.length,quoteItems:a.quotes.length,
+    maps:a.maps.map(function(m){var t=dtype(m.type);return {type:m.type,typeName:t?t.name:"",status:m.st,pages:m.pages||"",photos:(m.ph||[]).length};}),
+    custConfirm:a.ccnf,custEmail:a.cemail,custCell:a.ccell,newCustomer:a.custIdx==="NEW",submittedAt:a.submittedAt,filename:pdfName(a)};
+}
+function post(payload){var fd=new FormData();fd.append("payload",JSON.stringify(payload));
+  return fetch(GAS_URL,{method:"POST",body:fd}).then(function(r){return r.json();}).then(function(r){if(!r||r.status!=="ok")throw new Error((r&&r.message)||"no answer");return r;});}
+var _sending={};
+function sendAudit(no){
+  var out=lsGet(K_OUT,{}),a=out[no];if(!a||_sending[no])return Promise.resolve();
+  _sending[no]=true;queues();
+  var step=Promise.resolve();
+  if(a.quotes.length&&!a._quoteSent){
+    var cust=a.custIdx==="NEW"?a.newCust:a.cust;
+    step=post({action:"emailQuoteRequest",customer:cust,address:a.addr,date:a.date,techName:L.TD[a.auditor]||"",reportNo:a.no,quoteAttn:a.qAttn,quoteEmail:a.qEmail,
+      quoteNotes:[a.qNotes,"Raised on site audit "+a.no].filter(Boolean).join(" | "),
+      quoteItems:a.quotes.map(function(q){return {area:q.area,category:q.cat,item:q.item,qty:String(q.qty)};})})
+      .then(function(){var o=lsGet(K_OUT,{});if(o[no]){o[no]._quoteSent=true;lsSet(K_OUT,o);}});
+  }
+  // every map page photo to the office as its own file, one at a time, before the audit (Larry, 18/12/2026)
+  var cust0=a.custIdx==="NEW"?a.newCust:a.cust;
+  a.maps.forEach(function(m){var t=dtype(m.type),ids=(m.ph||[]).filter(function(id){return PH[id];});
+    ids.forEach(function(id,i){step=step.then(function(){
+      var o=lsGet(K_OUT,{});if(!o[no]||(o[no]._mapSent||[]).indexOf(id)>=0)return;
+      var p=PH[id];
+      return post({action:"saveAuditMapPhoto",auditNo:a.no,date:a.date,customer:cust0,site:nk(a.site)===nk(cust0)?"":a.site,
+          type:m.type,typeName:t?t.name:"Map",status:m.st,page:i+1,pages:ids.length,takenAt:p.takenAt||"",
+          imageBase64:(p.full||p.data).split(",")[1]})
+        .then(function(){var o2=lsGet(K_OUT,{});if(o2[no]){(o2[no]._mapSent=o2[no]._mapSent||[]).push(id);lsSet(K_OUT,o2);}});});});});
+  return step.then(function(){
+    var doc=buildPDF(a);if(!doc)throw new Error("PDF library not loaded");
+    return post({action:"saveAudit",audit:summary(a),pdfBase64:doc.output("datauristring").split(",")[1]});
+  }).then(function(){
+    var o=lsGet(K_OUT,{});delete o[no];lsSet(K_OUT,o);
+    var s=lsGet(K_SENT,[]);s.unshift({no:no,customer:a.custIdx==="NEW"?a.newCust:a.cust,date:a.date,at:new Date().toISOString()});lsSet(K_SENT,s.slice(0,40));
+    delete _sending[no];queues();
+  }).catch(function(e){delete _sending[no];_sendErr[no]=e.message;queues();});
+}
+var _sendErr={};
+function retryAll(){Object.keys(lsGet(K_OUT,{})).forEach(function(no,i){setTimeout(function(){sendAudit(no);},i*4000);});}
+
+function finish(a){   // a complete, signed audit: into the outbox, send, start a new one
+  a.submittedAt=new Date().toISOString();delete a._done;
+  var out=lsGet(K_OUT,{});out[a.no]=a;
+  if(!lsSet(K_OUT,out))throw new Error("the phone's storage is full");
+  if(a.depts.length){var d=lsGet(K_DEPTS,{});d[nk(a.custIdx==="NEW"?a.newCust:a.cust)]=a.depts;lsSet(K_DEPTS,d);}
+  sendAudit(a.no);
+}
+function doSubmit(){
+  var e=validate(true);if(e.length){showErrs("Please complete the following before submitting:",e);return;}
+  var b=g("b-sub");b.disabled=true;
+  try{
+    A.sig=g("sigc").toDataURL("image/png");lsSet(K_WHO,A.auditor);
+    var done=A;finish(done);localStorage.removeItem(K_DRAFT);
+    A=blank();A.auditor=done.auditor;renderAll();saveNow();window.scrollTo(0,0);
+    g("m-sub").innerHTML="<div class='svst ok'>Audit "+esc(done.no)+" saved. It is being sent to the office - see the list at the top of the page.</div>";
+  }catch(x){g("m-sub").innerHTML="<div class='svst er'>Could not save the audit: "+esc(x.message)+"</div>";}
+  b.disabled=false;
+}
+function doPark(){
+  var e=validate(false);if(e.length){showErrs("An audit can only be parked once it is otherwise complete. Please finish the following:",e);return;}
+  var p=lsGet(K_PARK,{});A.parkedAt=new Date().toISOString();p[A.no]=A;
+  if(!lsSet(K_PARK,p)){g("m-sub").innerHTML="<div class='svst er'>Could not park the audit - the phone's storage is full.</div>";return;}
+  lsSet(K_WHO,A.auditor);
+  var no=A.no,who=A.auditor;localStorage.removeItem(K_DRAFT);A=blank();A.auditor=who;renderAll();saveNow();queues();window.scrollTo(0,0);
+  g("m-sub").innerHTML="<div class='svst ok'>Audit "+esc(no)+" is parked for signature - see Awaiting signature at the top of the page.</div>";
+}
+function showErrs(title,e){g("m-sub").innerHTML="<div class='errs'><b>"+esc(title)+"</b><ol>"+e.map(function(x){return "<li>"+esc(x)+"</li>";}).join("")+"</ol></div>";g("m-sub").scrollIntoView({behavior:"smooth",block:"start"});}
+
+// parked audits: sign later
+function signParked(no){
+  var p=lsGet(K_PARK,{}),a=p[no];if(!a)return;
+  modal("<h3>Customer signature</h3><div class='hint'><b>"+esc(a.custIdx==="NEW"?a.newCust:a.cust)+"</b><br>"+esc(no)+" - "+esc(dmy(a.date))+"<br>Signing on behalf of the customer: <b>"+esc(a.ccnf)+"</b></div>"+
+    "<button class='pbtn lt' id='sp-v'>View the audit report (PDF)</button><canvas class='sigpad' id='sp-c' style='margin-top:8px'></canvas>"+
+    "<div class='mbtns'><button class='mbtn' id='sp-x'>Cancel</button><button class='mbtn' id='sp-cl'>Clear</button><button class='mbtn go' id='sp-ok' disabled>Sign &amp; submit</button></div>");
+  var drawn=false,pad=padInit(g("sp-c"),function(){drawn=true;g("sp-ok").disabled=false;});
+  g("sp-v").onclick=function(){downloadPDF(a,true);};g("sp-x").onclick=modalClose;
+  g("sp-cl").onclick=function(){pad.clear();drawn=false;g("sp-ok").disabled=true;};
+  g("sp-ok").onclick=function(){if(!drawn)return;
+    try{a.sig=g("sp-c").toDataURL("image/png");delete a.parkedAt;finish(a);var q=lsGet(K_PARK,{});delete q[no];lsSet(K_PARK,q);modalClose();queues();}
+    catch(x){alert("Could not submit: "+x.message+"\n\nThe audit is still awaiting signature and has not been lost.");}};
+}
+function discardParked(no){
+  if(!confirm("Discard "+no+"?\n\nThis audit has NOT been signed or sent to the office. It will be permanently deleted from this phone."))return;
+  var p=lsGet(K_PARK,{}),a=p[no];delete p[no];lsSet(K_PARK,p);queues();
+}
+function queues(){
+  var p=lsGet(K_PARK,{}),o=lsGet(K_OUT,{}),s=lsGet(K_SENT,[]),h="";
+  function nm(a){return esc(a.custIdx==="NEW"?a.newCust:a.cust)+" - "+esc(dmy(a.date));}
+  if(Object.keys(p).length)h+="<div class='card'><div class='chd' style='color:#8a5a00'>✎ Awaiting signature</div><div class='cbd list'>"+Object.keys(p).map(function(no){
+    return "<div class='li'><span><b>"+esc(no)+"</b><br>"+nm(p[no])+"</span><span><button data-q='sign' data-no='"+no+"'>Sign</button> <button data-q='pdf' data-no='"+no+"'>PDF</button> <button data-q='discard' data-no='"+no+"' style='color:#c0392b;border-color:#c0392b'>Discard</button></span></div>";}).join("")+"</div></div>";
+  if(Object.keys(o).length)h+="<div class='card'><div class='chd' style='color:#c0392b'>Not yet at the office</div><div class='cbd list'><div class='hint'>These audits are safe on this phone. Keep the page open with signal until they are sent.</div>"+Object.keys(o).map(function(no){
+    return "<div class='li'><span><b>"+esc(no)+"</b><br>"+nm(o[no])+"<br><small>"+(_sending[no]?"Sending...":(_sendErr[no]?"Not sent: "+esc(_sendErr[no]):"Waiting"))+"</small></span><span><button data-q='send' data-no='"+no+"'"+(_sending[no]?" disabled":"")+">Send now</button> <button data-q='opdf' data-no='"+no+"'>PDF</button></span></div>";}).join("")+"</div></div>";
+  if(s.length)h+="<details class='card'><summary class='chd' style='cursor:pointer'>Sent to the office ("+s.length+")</summary><div class='cbd list'>"+s.slice(0,10).map(function(x){return "<div class='li'><span><b>"+esc(x.no)+"</b> "+esc(x.customer)+" - "+esc(dmy(x.date))+"</span><span style='color:#1a5c38;font-weight:bold'>✔ at the office</span></div>";}).join("")+"</div></details>";
+  g("queues").innerHTML=h;
+}
+// Photos of audits the office has held for 30 days are cleared from the phone.
+function housekeep(){
+  var keep={};keep[A.no]=1;Object.keys(lsGet(K_PARK,{})).forEach(function(n){keep[n]=1;});Object.keys(lsGet(K_OUT,{})).forEach(function(n){keep[n]=1;});
+  lsGet(K_SENT,[]).forEach(function(x){if(Date.now()-Date.parse(x.at)<30*86400000)keep[x.no]=1;});
+  var gone=[];Object.keys(PH).forEach(function(id){var p=PH[id];if(!keep[p.audit]&&Date.now()-Date.parse(p.takenAt)>30*86400000)gone.push(id);});
+  if(gone.length)phDel(gone);
+}
+
+// ── events ────────────────────────────────────────────────────────────
+var HOOK={plan:onPlan,custIdx:function(){onCust(false);},site:function(){A.info=null;loadInfo();},
+  newCust:null,auditor:function(){lsSet(K_WHO,A.auditor);}};
+function onField(ev){
+  var t=ev.target;if(!A||!t||!t.getAttribute)return;
+  var add=t.getAttribute("data-add");
+  if(add&&ev.type==="change"){var v=t.value;t.value="";if(v==="")return;
+    if(add==="chem"){var c=CHEMS[+v];if(!A.chem.mats.some(function(m){return m.name===c.name;}))A.chem.mats.push({name:c.name,ln:c.ln,ok:"",msds:"",msdsPh:[],label:"",labelPh:[]});save();render(2);}
+    else{var arr=gp(add);if(!arr){sp(add,[]);arr=gp(add);}if(arr.indexOf(v)<0){arr.push(v);arr.sort(function(a,b){return a-b;});}save();render(4);}
+    return;}
+  var k=t.getAttribute("data-k");if(!k)return;
+  sp(k,t.type==="checkbox"?t.checked:t.value);save();
+  if(ev.type!=="change")return;
+  if(k==="newCust"){custChanged();}
+  var last=k.split(".").pop();
+  if(/^(equip|quotes)\.\d+\.cat$/.test(k))sp(k.replace(/cat$/,"item"),"");
+  if(/^dev\.checks\.\d+\.type$/.test(k))sp(k.replace(/type$/,"res"),"");
+  if(HOOK[k])HOOK[k]();
+  var r=t.getAttribute("data-r");if(r)render(+r);else if(last==="exp")render(2);
+  if(/^dev\.on\./.test(k))flagBox();
+}
+document.addEventListener("input",onField);document.addEventListener("change",onField);
+document.addEventListener("click",function(ev){
+  var t=ev.target;if(!t||!t.closest)return;
+  var q=t.closest("[data-q]");
+  if(q){var no=q.getAttribute("data-no"),w=q.getAttribute("data-q");
+    if(w==="sign")signParked(no);else if(w==="pdf")downloadPDF(lsGet(K_PARK,{})[no],true);else if(w==="discard")discardParked(no);
+    else if(w==="send"){delete _sendErr[no];sendAudit(no);}else if(w==="opdf")downloadPDF(lsGet(K_OUT,{})[no]);
+    return;}
+  var a=t.closest("[data-act]");if(!a||!A)return;
+  var act=a.getAttribute("data-act"),k=a.getAttribute("data-k"),i=+a.getAttribute("data-i"),s=+a.getAttribute("data-s");
+  if(act==="photo"){takePhoto(k,s);}
+  else if(act==="viewph"){viewPhoto(k,i,s);}
+  else if(act==="del"){var arr=gp(k),it=arr[i];
+    if(!confirm("Remove this entry?"))return;
+    var ids=[];JSON.stringify(it).replace(/"(A\d{10,}-[a-z0-9]+)"/g,function(m,id){ids.push(id);});phDel(ids);
+    arr.splice(i,1);save();render(s);}
+  else if(act==="delno"){gp(k).splice(i,1);save();render(4);}
+  else if(act==="addmap"){A.maps.push({type:"",st:"",pages:"",ph:[],cm:"",ct:""});save();render(2);}
+  else if(act==="addcheck"){var prev=A.dev.checks[A.dev.checks.length-1];A.dev.checks.push({type:prev?prev.type:"",no:"",res:"",ph:[],note:""});save();render(3);}
+  else if(act==="addrec"){var pr=A.recs[A.recs.length-1];A.recs.push({type:"",dept:pr?pr.dept:"",notes:"",ph:[],devs:[{dt:"",ft:"",nos:[]}]});save();render(4);}
+  else if(act==="adddev"){A.recs[i].devs.push({dt:"",ft:"",nos:[]});save();render(4);}
+  else if(act==="adddept"){var d=(prompt("Department name (as the site calls it):")||"").trim();if(!d)return;
+    var hit=A.depts.filter(function(x){return nk(x)===nk(d);})[0];if(!hit){A.depts.push(d);hit=d;}A.recs[i].dept=hit;save();render(4);}
+  else if(act==="addequip"){A.equip.push({cat:"",item:"",qty:"",meth:""});save();render(5);}
+  else if(act==="addquote"){A.quotes.push({area:"",cat:"",item:"",qty:""});save();render(6);}
+  else if(act==="wa"){sendWa();}
+  else if(act==="reload"){ev.preventDefault();A.info=null;loadInfo();}
+});
+document.addEventListener("visibilitychange",function(){if(document.hidden)saveNow();});
+window.addEventListener("pagehide",saveNow);
+window.addEventListener("online",retryAll);
+
+// ── start ─────────────────────────────────────────────────────────────
+(function(){
+  loadLists().then(function(lists){
+    L=lists;buildChems();
+    phAll(function(all){
+      all.forEach(function(p){PH[p.id]=p;});
+      var d=lsGet(K_DRAFT,null);
+      A=(d&&d.no&&!lsGet(K_OUT,{})[d.no]&&!lsGet(K_PARK,{})[d.no])?d:blank();
+      g("m-load").classList.add("hide");g("app").classList.remove("hide");
+      renderAll();queues();
+      g("sigclr").onclick=sigClear;g("b-sub").onclick=doSubmit;g("b-park").onclick=doPark;
+      if(custName()&&!A.info)loadInfo();
+      setTimeout(retryAll,3000);setTimeout(housekeep,8000);
+    });
+  }).catch(function(){
+    g("m-load").className="errs";g("m-load").textContent="The customer and item lists did not load - check your signal and reopen the page.";
+  });
+})();
+</script>
+</body>
+</html>
