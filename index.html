@@ -2144,6 +2144,11 @@ function stockPost(payload,btn,statusEl,okMsg,after){
       if(res&&res.status==="ok"){
         st.style.color="#1a5c38";st.textContent=okMsg;
         if(after)after(res);
+      }else if(res&&res.code==="already_counted"){
+        // One count per technician per month (Larry, 26/12/2026): the first
+        // stands, and only the office can correct it.
+        scLockCounted(res.when);
+        if(after)after(res);
       }else{
         st.style.color="#c0392b";
         st.textContent="Not saved: "+((res&&res.message)||"unknown error")+
@@ -2206,6 +2211,8 @@ function fillStockCountSelectors(){
     }
   }
   if(ms)ms.value=stockCountMonth();
+  if(ts&&!ts.dataset.countWatch){ts.dataset.countWatch="1";ts.addEventListener("change",scRefreshCounted);}
+  if(ms&&!ms.dataset.countWatch){ms.dataset.countWatch="1";ms.addEventListener("change",scRefreshCounted);}
   // A logged-in technician is counted as themselves. Letting one file under
   // a colleague would corrupt two counts and unblock the wrong person.
   if(window.TECH_LOCK&&ts){
@@ -2214,6 +2221,43 @@ function fillStockCountSelectors(){
     ts.title="You are signed in as "+(TECH_SHORT[window.TECH_LOCK]||
              window.TECH_LOCK);
   }
+}
+/* ONE count per technician per month (Larry, 26/12/2026). On 22/12/2026 a
+   second "November" count replaced Leicester's full November count. Once a
+   month is counted the screen says so and offers no submit; the office
+   corrects a count in the Stock Counts tab. */
+function scLockCounted(when){
+  ["sc-submit","sc-nil-btn"].forEach(function(id){
+    var b=g(id);if(b){b.disabled=true;b.style.opacity="0.5";}
+  });
+  var st=g("sc-status"),ym=(g("sc-month")||{}).value;
+  if(st){
+    st.style.color="#1a5c38";
+    st.textContent="The "+(ym?monthLabel(ym):"")+" count has already been submitted"+
+      (when?" (on "+String(when).substring(0,10)+")":"")+
+      ". It cannot be submitted again - if it is wrong, ask the office to correct it.";
+  }
+}
+function scUnlock(){
+  ["sc-submit","sc-nil-btn"].forEach(function(id){
+    var b=g(id);if(b){b.disabled=false;b.style.opacity="";}
+  });
+  var st=g("sc-status");if(st)st.textContent="";
+}
+function scRefreshCounted(){
+  if(window.STOCK_PREVIEW)return;
+  var who=(g("sc-tech")||{}).value,ym=(g("sc-month")||{}).value;
+  if(!who||!ym){scUnlock();return;}
+  var fd=new FormData();
+  fd.append("payload",JSON.stringify({action:"getStockStatus",month:ym,techKey:who}));
+  fetch(GAS_URL,{method:"POST",body:fd})
+    .then(function(r){return r.json();})
+    .then(function(res){
+      if((g("sc-tech")||{}).value!==who||(g("sc-month")||{}).value!==ym)return;
+      if(res&&res.status==="ok"&&res.counted)scLockCounted(res.when);
+      else scUnlock();
+    })
+    .catch(function(){});   // no signal: the server still refuses a second count
 }
 function submitNilCount(){
   fillStockCountSelectors();
@@ -2361,6 +2405,7 @@ function sw(id,btn){
   if(id==="recon"){renderRecon();}
   if(id==="stockcount"&&!g("sc-body").children.length){
     fillStockCountSelectors();addStockRow("sc-body");}
+  if(id==="stockcount"){fillStockCountSelectors();scRefreshCounted();}
 }
 
 /* ── FORM HELPERS ── */
