@@ -107,6 +107,23 @@ table.tb input{padding:5px;font-size:14px;width:64px}
 .list .li{border:1px solid #e3e3e3;border-radius:6px;padding:8px;margin-bottom:6px;font-size:13px;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
 .list .li button{padding:7px 10px;font-size:12px;font-weight:bold;border-radius:5px;border:1px solid #1a5c38;background:#fff;color:#1a5c38;cursor:pointer}
 .hide{display:none}
+.tabs{display:flex;gap:6px;margin-bottom:10px}
+.tabs button{flex:1;padding:10px;border-radius:7px;border:1.5px solid #1a5c38;background:#fff;color:#1a5c38;font-weight:bold;font-size:14px;cursor:pointer}
+.tabs button.on{background:#1a5c38;color:#fff}
+.smon{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.smon button{padding:8px 14px;border-radius:6px;border:1px solid #1a5c38;background:#fff;color:#1a5c38;font-weight:bold;font-size:16px;cursor:pointer}
+.smon .t{font-weight:bold;font-size:16px;color:#1a5c38;text-align:center}
+.sit{border:1px solid #e0e0e0;border-radius:7px;padding:9px;margin-bottom:7px;background:#fff}
+.sit .n{font-weight:bold;font-size:14px}
+.sit .c{font-size:11px;color:#777;margin-top:2px}
+.sit.done{background:#f3f7f4}
+.sit.done .n{text-decoration:line-through;color:#7a8a80}
+.sit.done .ok{font-size:12px;color:#1a5c38;font-weight:bold;margin-top:3px}
+.sit.rem{opacity:.55}
+.sit .b{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}
+.sit .b button{padding:7px 10px;font-size:12px;font-weight:bold;border-radius:5px;border:1px solid #1a5c38;background:#fff;color:#1a5c38;cursor:pointer}
+.sit .b button.go{background:#1a5c38;color:#fff}
+.sit .b button.red{border-color:#c0392b;color:#c0392b}
 @media(max-width:520px){.r3{grid-template-columns:1fr 1fr}}
 </style>
 </head>
@@ -114,6 +131,8 @@ table.tb input{padding:5px;font-size:14px;width:64px}
 <header><div><h1>Site Audit</h1><div class="s">Organic Pest Prevention Services</div></div><div class="no" id="ano"></div></header>
 <main>
 <div id="m-load" class="warn">Loading the customer and item lists...</div>
+<div class="tabs hide" id="tabs"><button id="t-aud" class="on">Audit</button><button id="t-sch">Audit schedule</button></div>
+<div id="sched" class="hide"></div>
 <div id="app" class="hide">
   <div id="queues"></div>
   <div class="card"><div class="chd">1. Audit Details</div><div class="cbd" id="s1"></div></div>
@@ -783,6 +802,77 @@ function buildPDF(a){
 function pdfName(a){var cust=a.custIdx==="NEW"?a.newCust:a.cust;return a.date+"_"+String(cust).replace(/[\/\\:*?"<>|]/g,"-").substring(0,50)+"_"+a.no+".pdf";}
 function downloadPDF(a,unsigned){var doc=buildPDF(a);if(!doc){alert("The PDF library did not load. Check your signal and reopen the page.");return;}doc.save((unsigned?"UNSIGNED_":"")+"Site_Audit_"+pdfName(a));}
 
+// ── audit schedule (Larry, 23/12/2026) ────────────────────────────────
+// The month's audits, like a technician's planner: add, move, remove; an audit is crossed off when
+// its report is submitted. Office side: getAuditSchedule / saveAuditSchedule (Audit Schedule tab).
+var K_SCHED="aud_sched",SCH={month:"",rows:lsGet(K_SCHED,{rows:[]}).rows||[],at:lsGet(K_SCHED,{}).at||"",busy:false,err:""};
+function ymNow(){var d=new Date();return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2);}
+function ymAdd(ym,n){var d=new Date(+ym.slice(0,4),+ym.slice(5,7)-1+n,1);return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2);}
+function ymName(ym){return ["January","February","March","April","May","June","July","August","September","October","November","December"][+ym.slice(5,7)-1]+" "+ym.slice(0,4);}
+function showView(v){var s=v==="schedule";g("sched").classList.toggle("hide",!s);g("app").classList.toggle("hide",s);
+  g("t-sch").classList.toggle("on",s);g("t-aud").classList.toggle("on",!s);window.scrollTo(0,0);
+  if(s){if(!SCH.month)SCH.month=ymNow()<"2027-01"?"2027-01":ymNow();renderSched();loadSched();}}
+function loadSched(){SCH.busy=true;SCH.err="";renderSched();
+  return fetch(GAS_URL+"?action=getAuditSchedule&t="+Date.now()).then(function(r){return r.json();}).then(function(res){
+    if(!res||res.status!=="ok")throw new Error((res&&res.message)||"no answer");
+    SCH.rows=res.rows||[];SCH.at=stamp(new Date());lsSet(K_SCHED,{rows:SCH.rows,at:SCH.at});SCH.busy=false;renderSched();
+  }).catch(function(e){SCH.busy=false;SCH.err=e.message;renderSched();});}
+function schedPost(d){d.action="saveAuditSchedule";d.by=L.TD[A.auditor]||"";SCH.busy=true;renderSched();
+  return post(d).then(function(){return loadSched();}).catch(function(e){SCH.busy=false;renderSched();alert("The schedule was not changed: "+e.message+". Check your signal and try again.");});}
+function renderSched(){
+  var ym=SCH.month||ymNow(),rows=SCH.rows.filter(function(r){return r.month===ym;});
+  var live=rows.filter(function(r){return r.status!=="Removed";}),rem=rows.filter(function(r){return r.status==="Removed";});
+  var done=live.filter(function(r){return r.status==="Done";}).length;
+  live.sort(function(a,b){return (a.status==="Done")-(b.status==="Done")||a.name.localeCompare(b.name);});
+  var h="<div class='smon'><button data-sm='-1'>&#9664;</button><div class='t'>"+ymName(ym)+"<div class='hint' style='margin:0'>"+done+" of "+live.length+" done</div></div><button data-sm='1'>&#9654;</button></div>";
+  if(SCH.busy)h+="<div class='hint'>Loading the schedule from the office...</div>";
+  if(SCH.err)h+="<div class='errs'>The schedule did not load: "+esc(SCH.err)+(SCH.at?". Showing the copy from "+esc(SCH.at):"")+".</div>";
+  if(!live.length&&!SCH.busy)h+="<div class='hint'>No audits scheduled for "+ymName(ym)+".</div>";
+  live.forEach(function(r){var d=r.status==="Done";
+    h+="<div class='sit"+(d?" done":"")+"'><div class='n'>"+esc(r.name)+"</div>"+(r.customer!==r.name?"<div class='c'>"+esc(r.customer)+"</div>":"")+
+      (/^Moved from/.test(r.origin)?"<div class='c'>"+esc(r.origin.replace(/(\d{4})-(\d\d)/,function(m){return ymName(m);}))+"</div>":"")+
+      (d?"<div class='ok'>&#10003; Done - "+esc(r.auditNo)+", "+esc(String(r.auditDate).split("-").reverse().join("/"))+(r.auditor?", "+esc(r.auditor):"")+"</div>":
+        "<div class='b'><button class='go' data-sa='start' data-id='"+esc(r.id)+"'>Start audit</button><button data-sa='move' data-id='"+esc(r.id)+"'>Move</button><button class='red' data-sa='remove' data-id='"+esc(r.id)+"'>Remove</button></div>")+"</div>";});
+  h+="<button class='addb' data-sa='add'>+ Add an audit to "+ymName(ym)+"</button>";
+  if(rem.length)h+="<div class='sub' style='margin-top:12px'>Removed from "+ymName(ym)+" ("+rem.length+")</div>"+rem.map(function(r){
+    return "<div class='sit rem'><div class='n'>"+esc(r.name)+"</div><div class='b'><button data-sa='restore' data-id='"+esc(r.id)+"'>Put back</button></div></div>";}).join("");
+  h+="<div class='hint' style='margin-top:10px'>An audit is crossed off when its report is submitted. Reminders go to Larry, Lawrence and Wayne on the 1st and the 20th.</div>";
+  g("sched").innerHTML=h;}
+function schedRow(id){return SCH.rows.filter(function(r){return r.id===id;})[0];}
+function monthOpts(sel){var o=[],m=ymAdd(ymNow(),-1);if(m<"2027-01")m="2027-01";for(var i=0;i<14;i++){o.push("<option value='"+m+"'"+(m===sel?" selected":"")+">"+ymName(m)+"</option>");m=ymAdd(m,1);}return o.join("");}
+function schedStart(r){
+  var cur=custName();
+  if(cur&&cur!==r.customer&&!confirm("An audit for "+cur+" is being filled in on this phone.\n\nStart the audit for "+r.name+" instead? The audit for "+cur+" will be cleared from this phone."))return;
+  if(cur!==r.customer){var who=A.auditor;var ids=[];JSON.stringify(A).replace(/"(A\d{10,}-[a-z0-9]+)"/g,function(m,id){ids.push(id);});phDel(ids);localStorage.removeItem(K_DRAFT);A=blank();A.auditor=who;
+    if(r.plan&&L.PLAN_NAMES.indexOf(r.plan)>=0){A.plan=r.plan;onPlan();}
+    else{var i=-1;L.CD.forEach(function(c,k){if(c[0]===r.customer)i=k;});if(i>=0){A.custIdx=String(i);onCust();}}}
+  else if(r.plan&&A.sites.indexOf(r.plan)>=0&&A.site!==r.plan){A.site=r.plan;custChanged();}
+  A.scheduleId=r.id;A.schedFor=r.customer;saveNow();renderAll();showView("audit");if(custName()&&!A.info)loadInfo();}
+function schedAdd(){
+  var box=modal("<h3>Add an audit</h3>"+fld("Planner name","<select id='sa-p'><option value=''>Select...</option>"+L.PLAN_NAMES.map(function(p){return "<option>"+esc(p)+"</option>";}).join("")+"</select>")+
+    fld("or a customer with no planner name","<select id='sa-c'><option value=''>Select...</option>"+L.CD.map(function(c){return "<option>"+esc(c[0])+"</option>";}).join("")+"</select>")+
+    fld("Month","<select id='sa-m'>"+monthOpts(SCH.month)+"</select>")+"<div class='mbtns'><button class='mbtn' id='sa-x'>Cancel</button><button class='mbtn go' id='sa-ok'>Add</button></div>");
+  g("sa-x").onclick=modalClose;
+  g("sa-ok").onclick=function(){var p=g("sa-p").value,c=p?(L.PLAN_MAP[p]||p):g("sa-c").value;if(!c){alert("Select a planner name or a customer.");return;}
+    var sites=(L.SITE_MAP&&L.SITE_MAP[c])||[],m=g("sa-m").value;
+    modalClose();schedPost({op:"add",month:m,name:p||c,customer:c,plan:p,match:[c+"|"+(p&&sites.indexOf(p)>=0?p:"*")]}).then(function(){SCH.month=m;renderSched();});};}
+function schedMove(r){
+  var box=modal("<h3>Move "+esc(r.name)+"</h3>"+fld("Move to","<select id='sm-m'>"+monthOpts(r.month)+"</select>")+"<div class='mbtns'><button class='mbtn' id='sm-x'>Cancel</button><button class='mbtn go' id='sm-ok'>Move</button></div>");
+  g("sm-x").onclick=modalClose;
+  g("sm-ok").onclick=function(){var m=g("sm-m").value;modalClose();if(m!==r.month)schedPost({op:"move",id:r.id,month:m});};}
+document.addEventListener("click",function(e){
+  var b=e.target.closest&&e.target.closest("[data-sm],[data-sa]");if(!b||!g("sched").contains(b))return;
+  if(b.hasAttribute("data-sm")){SCH.month=ymAdd(SCH.month,+b.getAttribute("data-sm"));renderSched();return;}
+  if(SCH.busy)return;
+  var act=b.getAttribute("data-sa"),r=schedRow(b.getAttribute("data-id"));
+  if(act==="add")schedAdd();
+  else if(!r)return;
+  else if(act==="start")schedStart(r);
+  else if(act==="move")schedMove(r);
+  else if(act==="remove"){if(confirm("Remove "+r.name+" from "+ymName(r.month)+"?"))schedPost({op:"remove",id:r.id});}
+  else if(act==="restore")schedPost({op:"restore",id:r.id});
+});
+
 // ── sending to the office ─────────────────────────────────────────────
 function summary(a){
   var cust=a.custIdx==="NEW"?a.newCust:a.cust,fails=a.dev.checks.filter(function(c){return !isOk(c.res);});
@@ -791,6 +881,7 @@ function summary(a){
     failures:fails.map(function(c){return c.type+c.no+" - "+c.res+(c.note?" ("+c.note+")":"");}),
     equipment:a.equip.map(function(e){return {category:e.cat,item:e.item,qty:e.qty,method:e.meth||""};}),
     recommendations:a.recs.length,quoteItems:a.quotes.length,
+    scheduleId:(a.scheduleId&&a.schedFor===cust)?a.scheduleId:"",
     maps:a.maps.map(function(m){var t=dtype(m.type);return {type:m.type,typeName:t?t.name:"",status:m.st,pages:m.pages||"",photos:(m.ph||[]).length};}),
     custConfirm:a.ccnf,custEmail:a.cemail,custCell:a.ccell,newCustomer:a.custIdx==="NEW",submittedAt:a.submittedAt,filename:pdfName(a)};
 }
@@ -954,7 +1045,9 @@ window.addEventListener("online",retryAll);
       all.forEach(function(p){PH[p.id]=p;});
       var d=lsGet(K_DRAFT,null);
       A=(d&&d.no&&!lsGet(K_OUT,{})[d.no]&&!lsGet(K_PARK,{})[d.no])?d:blank();
-      g("m-load").classList.add("hide");g("app").classList.remove("hide");
+      g("m-load").classList.add("hide");g("app").classList.remove("hide");g("tabs").classList.remove("hide");
+      g("t-aud").onclick=function(){showView("audit");};g("t-sch").onclick=function(){showView("schedule");};
+      if(Q.get("view")==="schedule")showView("schedule");
       renderAll();queues();
       g("sigclr").onclick=sigClear;g("b-sub").onclick=doSubmit;g("b-park").onclick=doPark;
       if(custName()&&!A.info)loadInfo();
