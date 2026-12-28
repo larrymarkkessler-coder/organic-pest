@@ -1048,6 +1048,9 @@ window.addEventListener("online",retryAll);
       g("m-load").classList.add("hide");g("app").classList.remove("hide");g("tabs").classList.remove("hide");
       g("t-aud").onclick=function(){showView("audit");};g("t-sch").onclick=function(){showView("schedule");};
       if(Q.get("view")==="schedule")showView("schedule");
+      // From Lawrence's planner on the platform (28/12/2026): audit.html?start=<schedule id>
+      if(Q.get("start"))loadSched().then(function(){var r=schedRow(Q.get("start"));
+        if(r&&r.status==="Scheduled")schedStart(r);else{if(r)SCH.month=r.month;showView("schedule");}});
       renderAll();queues();
       g("sigclr").onclick=sigClear;g("b-sub").onclick=doSubmit;g("b-park").onclick=doPark;
       if(custName()&&!A.info)loadInfo();
