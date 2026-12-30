@@ -197,7 +197,7 @@ container that is the amount left, not the number of containers.</div>
 </div>
 <div id="panel-form" class="panel active">
 <details class="card" style="margin-bottom:8px"><summary style="padding:9px 12px;font-weight:bold;font-size:11px;text-transform:uppercase;color:#1a5c38;cursor:pointer;list-style:none">Saved reports <span id="rbadge" style="font-weight:normal;color:#666;font-size:10px"></span> &nbsp;<button class="bsm am" onclick="retrySyncAll()" style="font-size:9px;padding:2px 6px;vertical-align:middle">&#8635; Sync to Sheets</button></summary><div style="padding:0 12px 12px" id="rlist"><p style="color:#666;font-size:12px;padding:8px 0">No saved reports yet.</p></div></details>
-<details class="card" id="pend-card" style="margin-bottom:8px"><summary style="padding:9px 12px;font-weight:bold;font-size:11px;text-transform:uppercase;color:#8a5a00;cursor:pointer;list-style:none">&#9998; Awaiting signature <span id="pbadge" style="font-weight:normal;color:#666;font-size:10px"></span></summary><div style="padding:0 12px 12px"><p style="font-size:10px;color:#666;margin:2px 0 8px">Completed reports parked on this device until the customer representative signs them. They are <b>not</b> sent to the office until signed and submitted.</p><div id="plist"></div></div></details>
+<details class="card" id="pend-card" style="margin-bottom:8px"><summary style="padding:9px 12px;font-weight:bold;font-size:11px;text-transform:uppercase;color:#8a5a00;cursor:pointer;list-style:none">&#9998; Awaiting signature <span id="pbadge" style="font-weight:normal;color:#666;font-size:10px"></span></summary><div style="padding:0 12px 12px"><p style="font-size:10px;color:#666;margin:2px 0 8px">Completed reports parked on this device until the customer representative signs them. They are <b>not</b> sent to the office as reports until signed and submitted; a backup copy goes to the office so none can be lost.</p><div id="plist"></div><button class="bsm" style="margin-top:8px" onclick="parkFetchList()">Get parked reports back from the office</button><div id="park-restore"></div></div></details>
 <div id="draft-banner" style="display:none;background:#e8f4ec;border:1px solid #2d7a50;border-radius:8px;padding:9px 11px;font-size:12px;color:#1a3d28;margin-bottom:10px"></div>
 <div class="card"><div class="chd">1. Job Details</div><div class="cbd">
 <div class="row r1"><div class="fld"><label>Planner Name <span style="color:#2d7a50;font-size:10px">(select to auto-fill customer)</span></label>
@@ -3169,6 +3169,7 @@ function parkRpt(){
     photoMarkUsed(photoIdsInForm(),d.reportNo);stSaved_(d);   // before newRpt clears section 6
     draftClear();
     var parkedNo=d.reportNo;
+    setTimeout(function(){parkBackup_(parkedNo);},800);   // office copy - after the photo store is updated
     rfPending();
     newRpt();                          // fresh form + fresh report number
     var st=g("svst");st.className="svst ok";
@@ -3187,6 +3188,102 @@ function delPending(rn){
               "It will be permanently deleted from this device and will have to be redone."))return;
   var a=JSON.parse(localStorage.getItem("org_pending")||"{}");delete a[rn];
   localStorage.setItem("org_pending",JSON.stringify(a));rfPending();
+  parkBkMark_(rn,false);
+  try{var fd=new FormData();fd.append("payload",JSON.stringify({action:"parkedReportStatus",reportNo:rn,status:"Discarded"}));
+    fetch(GAS_URL,{method:"POST",body:fd}).catch(function(){});}catch(e){}
+}
+
+/* ── OFFICE BACKUP OF PARKED REPORTS (Larry, 30/12/2026) ──
+   A parked report lived on the phone only; on 29-30/12/2026 three of
+   Itumeleng's could not be found and the office had nothing. Each parked
+   report is now also sent to the office as a BACKUP (Apps Script
+   saveParkedBackup: a file in Drive "Organic Parked Reports" + a row on the
+   "Parked Reports" tab). A backup is not a report - no Reports row, PDF,
+   email, planner cross-off or stock; those still happen only on Sign &
+   submit. Sent when parked, and again on every load until the office
+   confirms (so reports parked before this change, or while offline, go up
+   too - whichever phone holds them). "Get parked reports back from the
+   office" in the Awaiting signature box puts a backup onto THIS phone,
+   device photos included, to be signed as usual. */
+function parkBkMark_(rn,on){
+  try{var m=JSON.parse(localStorage.getItem("org_park_bk")||"{}");
+    if(on)m[rn]=new Date().toISOString();else delete m[rn];
+    localStorage.setItem("org_park_bk",JSON.stringify(m));}catch(e){}
+}
+function parkBackup_(rn){
+  try{
+    var a=JSON.parse(localStorage.getItem("org_pending")||"{}"),lean=a[rn];
+    if(!lean)return;
+    stFill_(JSON.parse(JSON.stringify(lean)),function(full){
+      try{
+        full.signatureData=null;
+        var fd=new FormData();fd.append("payload",JSON.stringify({action:"saveParkedBackup",report:full}));
+        fetch(GAS_URL,{method:"POST",body:fd})
+          .then(function(r){return r.json();})
+          .then(function(res){if(res&&res.status==="ok")parkBkMark_(rn,true);
+            else console.log("Parked backup not confirmed for "+rn+" (will retry on next load):",res);})
+          .catch(function(e){console.log("Parked backup failed (will retry on next load):",e.message);});
+      }catch(e){console.log("Parked backup skipped:",e.message);}
+    });
+  }catch(e){console.log("Parked backup error:",e.message);}
+}
+function parkBackupRetry_(){
+  try{
+    var a=JSON.parse(localStorage.getItem("org_pending")||"{}"),
+        m=JSON.parse(localStorage.getItem("org_park_bk")||"{}"),i=0;
+    Object.keys(a).forEach(function(rn){if(!m[rn])setTimeout(function(){parkBackup_(rn);},(i++)*4000);});
+  }catch(e){}
+}
+function parkPost_(payload,cb){
+  var fd=new FormData();fd.append("payload",JSON.stringify(payload));
+  fetch(GAS_URL,{method:"POST",body:fd}).then(function(r){return r.json();})
+    .then(function(res){cb(res||{});}).catch(function(e){cb({status:"error",message:e.message});});
+}
+/* List the office backups not on this phone (this technician's, or everyone's
+   in the office view) and offer each one back. */
+function parkFetchList(){
+  var box=g("park-restore");if(!box)return;
+  box.innerHTML="<p style=\"font-size:11px;color:#666\">Asking the office...</p>";
+  parkPost_({action:"getParkedBackups",techKey:window.TECH_LOCK||""},function(res){
+    if(res.status!=="ok"||!Array.isArray(res.rows)){
+      box.innerHTML="<p style=\"font-size:11px;color:#b00\">Could not reach the office"+(res.message?": "+esc(res.message):"")+". Check the signal and try again.</p>";return;}
+    var here=JSON.parse(localStorage.getItem("org_pending")||"{}"),done=JSON.parse(localStorage.getItem("org_rpts")||"{}");
+    var rows=res.rows.filter(function(r){return !here[r.reportNo]&&!done[r.reportNo];});
+    if(!rows.length){box.innerHTML="<p style=\"font-size:11px;color:#666\">The office holds no other parked reports"+(window.TECH_LOCK?" for you":"")+".</p>";return;}
+    box.innerHTML="<p style=\"font-size:11px;color:#666;margin:4px 0\">At the office, not on this phone:</p>"+rows.map(function(r){
+      return "<div class=\"pend-row\"><div><div style=\"font-weight:bold;font-size:12px\">"+esc(r.customer||"Unknown")+(r.site&&r.site!==r.customer?" &ndash; "+esc(r.site):"")+"</div>"+
+        "<div style=\"font-size:10px;color:#666\">"+esc(r.reportNo)+" - "+esc(r.date||"")+" - "+esc(r.techName||"")+"</div></div>"+
+        "<div style=\"white-space:nowrap\"><button class=\"bsm pendbtn\" onclick=\"parkRestore('"+esc(r.reportNo)+"',this)\">Put on this phone</button></div></div>";
+    }).join("");
+  });
+}
+function parkRestore(rn,btn){
+  if(btn){btn.disabled=true;btn.textContent="Fetching...";}
+  parkPost_({action:"getParkedReport",reportNo:rn},function(res){
+    try{
+      if(res.status!=="ok"||!res.report)throw new Error(res.message||"no reply from the office");
+      if(res.state&&res.state!=="Parked")throw new Error("the office shows it as "+res.state);
+      var d=JSON.parse(res.report);
+      var a=JSON.parse(localStorage.getItem("org_pending")||"{}");
+      if(a[d.reportNo])throw new Error("it is already on this phone");
+      // Device / CAR photos go back into the phone's photo store, where the
+      // signed report's PDF looks for them; the report keeps only their ids.
+      var at=new Date().toISOString(),sc=d.stationCheck||{};
+      [].concat(sc.cars||[],sc.followUps||[],sc.devices||[]).forEach(function(x){
+        if(x&&x.photoId&&x.photo)photoPut({id:x.photoId,data:x.photo,takenAt:"",stamp:"",customer:d.customer||"",
+          site:d.site||"",tech:d.techName||"",formReportNo:d.reportNo,source:"office backup",reportNo:d.reportNo,usedAt:at});
+      });
+      if(!d.parkedAt)d.parkedAt=at;
+      a[d.reportNo]=stLean_(d);localStorage.setItem("org_pending",JSON.stringify(a));
+      parkBkMark_(d.reportNo,true);
+      rfPending();
+      if(btn){btn.textContent="On this phone";}
+      alert(d.reportNo+" ("+(d.customer||"")+") is back in Awaiting signature. Tap Sign when the customer representative is ready.");
+    }catch(e){
+      if(btn){btn.disabled=false;btn.textContent="Put on this phone";}
+      alert("Could not put "+rn+" on this phone: "+e.message);
+    }
+  });
 }
 
 /* Unsigned preview, so the rep can read the report before signing it. */
@@ -5825,6 +5922,7 @@ g("cs").addEventListener("change",function(){
     if(Date.now()-resLoadedAt>120000)loadResidentialCustomers();});});
   setTimeout(retrySyncPending,3000);
   setTimeout(retryPdfUploads,5000);
+  setTimeout(parkBackupRetry_,7000); // parked reports the office has no backup of yet
   startStockPreview();
   setTimeout(checkStockCount,2500);
   // Reports first: a report must reach the office before its PDF is filed.
