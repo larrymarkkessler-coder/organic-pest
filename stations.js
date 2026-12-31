@@ -32,8 +32,8 @@
       "BRI - Insect Feeding": ["Bait Replenished"],
       "BRW - Wet/Mouldy": ["Bait Replenished"],
       "BB - Bait Station Blocked": ["Client Advised"],
-      "BMD - Bait Station Damaged": ["Customer Quoted - Replaced", "Customer Quoted - Not Replaced"],
-      "BMM - Bait Station Missing": ["Customer Quoted - Replaced", "Customer Quoted - Not Replaced"]}},
+      "BMD - Bait Station Damaged": ["Quotation/PO pending - Replaced", "Quotation/PO pending - Not Replaced"],
+      "BMM - Bait Station Missing": ["Quotation/PO pending - Replaced", "Quotation/PO pending - Not Replaced"]}},
     "Cockroaches": {ok: "OK - Inspected / In Order", obs: {
       "CA - Cockroach Activity": ["Additional Treatment - Gel/Flush/Residual Spray"],
       "MR - Monitor Missing": ["Monitor Replaced"]}},
@@ -793,7 +793,7 @@
     }
     function wa() {
       var cor = corNow(), box = q(".st-c-wa");
-      if (!cor || !/client|reported|customer|quote/i.test(cor)) { box.style.display = "none"; return; }
+      if (!cor || !/client|reported|customer|quot/i.test(cor)) { box.style.display = "none"; return; }
       var ct = (S.reg && S.reg.contact) || {};
       box.style.display = "block";
       box.innerHTML = "<button type=\"button\" class=\"st-c-wab\" style=\"background:#25D366;color:#fff;border:none;border-radius:4px;padding:7px 10px;font-weight:bold\">WhatsApp site contact" +
@@ -979,7 +979,7 @@
     }
     return null;
   }
-  // A follow-up recorded as quoted ("Quote Sent - ...", "Customer Quoted - ...") gets its section 7
+  // A follow-up recorded as quoted ("Quote Sent - ...", "Quotation/PO pending - ...", before 31/12/2026 "Customer Quoted - ...") gets its section 7
   // line too, so the quote request reaches the office (Larry, 27/11/2026).
   function fuQuoteCars() {
     var out = [];

@@ -2902,6 +2902,7 @@ function collect(){
     custCell:g("cust-cell")?g("cust-cell").value.trim():"",
     equipment:collectEquip(),
     quotations:collectQuotes(),
+    phone:phoneInfo_(),
     stationCheck:stPayload_()};
 }
 /* Bait-station register / CARs (stations.js, Larry 25/11/2026). Every call is
@@ -5795,11 +5796,63 @@ function retrySyncPending(){
     });
   });
 }
+/* ── WHO USES THIS PHONE (Larry, 31/12/2026) ──
+   Itumeleng's reports came in from the plain link: no check-in, no re-send of missing reports, no
+   stock-count hold, and nobody could say which phone held them. The technician is now remembered on
+   the phone (org_tech). A ?tech= link wins for that visit and is remembered when nothing is yet, so
+   opening a technician's link on the office laptop does not change what the laptop is. */
+var WHO_ALIASES={"STEPHEN":"STEVEN"},_whoAsk=false;
+function whoValid_(k){k=String(k||"").toUpperCase();k=WHO_ALIASES[k]||k;return TECH_SHORT[k]?k:"";}
+function whoIsHere_(param){
+  var saved="",k=whoValid_(param);
+  try{saved=localStorage.getItem("org_tech")||"";}catch(e){}
+  if(saved!=="OFFICE")saved=whoValid_(saved);
+  if(k){if(!saved){try{localStorage.setItem("org_tech",k);}catch(e){}}return k;}
+  if(!saved)_whoAsk=true;
+  return saved==="OFFICE"?"":saved;
+}
+function whoSet_(k){
+  try{localStorage.setItem("org_tech",k);}catch(e){}
+  // a ?tech= in the address would win over the choice: reopen without it
+  location.href=location.pathname+"?u="+Date.now();
+}
+function whoAsk_(){
+  var m=g("who-modal");
+  if(!m){m=document.createElement("div");m.className="add-modal";m.id="who-modal";document.body.appendChild(m);}
+  m.innerHTML="<div class='add-modal-box'><h3>Who uses this phone?</h3><p style='font-size:12px;color:#555;margin-bottom:10px'>Choose once - it is remembered on this phone.</p>"+
+    "<select id='who-sel'><option value=''>Select your name</option>"+
+    Object.keys(TECH_SHORT).filter(function(k){return k!=="LARRY";}).sort().map(function(k){return "<option value='"+k+"'>"+TECH_SHORT[k]+"</option>";}).join("")+
+    "<option value='OFFICE'>Office (Larry / Wayne / Veronica)</option></select>"+
+    "<button id='who-ok' class='modal-btn save' style='width:100%'>Continue</button></div>";
+  m.classList.add("show");
+  g("who-ok").onclick=function(){var v=g("who-sel").value;if(v)whoSet_(v);else alert("Please choose your name.");};
+}
+function whoShow_(){
+  var h=document.querySelector(".hdr .htitle");if(!h||g("who-line"))return;
+  var s=document.createElement("div");s.id="who-line";s.style.cssText="font-size:11px;margin-top:2px;cursor:pointer;text-decoration:underline";
+  s.textContent=(window.TECH_LOCK?(TECH_SHORT[window.TECH_LOCK]||window.TECH_LOCK):"Office")+" - change";
+  s.onclick=whoAsk_;h.parentNode.appendChild(s);
+}
+/* The phone a report was completed on: model, browser, link. No location, no phone number. */
+var _phoneModel="";
+function phoneInfo_(){
+  var id="",u=navigator.userAgent||"";
+  try{id=localStorage.getItem("org_phone_id")||"";
+    if(!id){id="P-"+Math.random().toString(36).slice(2,8).toUpperCase();localStorage.setItem("org_phone_id",id);}}catch(e){}
+  var os=/Android [\d.]+/.exec(u)||/iPhone OS [\d_]+/.exec(u)||/Windows NT [\d.]+/.exec(u)||/Mac OS X [\d_]+/.exec(u);
+  var am=/Android [^;)]*; ([^;)]+)/.exec(u),am2=am?am[1].replace(/ Build.*$/,"").trim():"";
+  var br=/SamsungBrowser\/[\d]+/.exec(u)||/EdgA?\/[\d]+/.exec(u)||/OPR\/[\d]+/.exec(u)||/CriOS\/[\d]+/.exec(u)||/Firefox\/[\d]+/.exec(u)||/Chrome\/[\d]+/.exec(u)||/Version\/[\d]+.*Safari/.exec(u);
+  return {id:id,model:_phoneModel||(am2&&am2!=="K"?am2:"")||(/iPhone|iPad/.exec(u)||[""])[0],os:os?os[0].replace(/_/g,"."):"",
+    browser:(br?br[0].replace(/\/([\d]+).*/," $1").replace("Version","Safari").replace("CriOS","Chrome"):"")+(/; wv\)/.test(u)?" (inside another app)":""),
+    link:location.pathname.split("/").pop()+location.search.slice(0,120),as:window.TECH_LOCK||"OFFICE"};
+}
+try{if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues)
+  navigator.userAgentData.getHighEntropyValues(["model"]).then(function(x){_phoneModel=x.model||"";}).catch(function(){});}catch(e){}
 function init(){
   isMobile=(window.innerWidth<768);
   // ── TECH LOCK: read ?tech= URL parameter ──
   var urlParams=new URLSearchParams(window.location.search);
-  var techLock=urlParams.get("tech")||"";
+  var techLock=whoIsHere_(urlParams.get("tech"));
   if(techLock){
     techLock=techLock.toUpperCase();
     // Normalize URL aliases so friendly names resolve to internal tech keys
@@ -5832,6 +5885,9 @@ function init(){
   if(window.TECH_LOCK){
     setTimeout(checkRolloverFlag, 2000);
   }
+  whoShow_();
+  // The automatic tests drive the plain page: they are asked only when they say so.
+  if(_whoAsk&&(!navigator.webdriver||localStorage.getItem("org_who_test")))whoAsk_();
   // Show tech name in header if locked
   if(window.TECH_LOCK){
     var hdrTitle=document.querySelector(".hdr-title");
@@ -5991,4 +6047,4 @@ g("cs").addEventListener("change",function(){
 }
 window.addEventListener("load",init);
 
-</script><script src="stations.js?v=17"></script></body></html>
+</script><script src="stations.js?v=18"></script></body></html>
