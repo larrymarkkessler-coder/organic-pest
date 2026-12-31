@@ -3980,11 +3980,11 @@ function finishReconcile_(rpts,held,months,cur,tech,key){
 /* An earlier-month report leaves the phone only when its PDF is on Drive too (Larry, 31/12/2026:
    ORG-28082 had its Reports row but no PDF, and this phone held the only full copy). A copy rebuilt
    from the office sheet has no PDF to wait for. If Drive cannot be read, nothing is cleared. */
+function needsPdf(d){return !!d.signatureData&&!d._fromSheet&&d.signatureData!=="data:synced";}
 function dropEarlierReports_(confirmed,cur){
   var all=JSON.parse(localStorage.getItem("org_rpts")||"{}"),months={},need=false;
   var out=Object.keys(confirmed).filter(function(rno){
     var d=all[rno];return d&&String(d.date||"").substring(0,7)<cur;});
-  function needsPdf(d){return !!d.signatureData&&!d._fromSheet&&d.signatureData!=="data:synced";}
   function label(d){var x=new Date(String(d.date).substring(0,10)+"T00:00:00");
     return isNaN(x)?"":x.toLocaleString("en-US",{month:"long"})+" "+x.getFullYear();}
   function finish(have){
@@ -5629,7 +5629,21 @@ function performLocalArchive(flagMonth) {
       if (!res || res.status !== "ok") throw new Error("no answer");
       var held = {};
       (res.rows || []).forEach(function(row){ held[String(row[0])] = true; });
-      finishLocalArchive(flagMonth, toArchive, held);
+      if (!toArchive.some(needsPdf)) { finishLocalArchive(flagMonth, toArchive, held); return; }
+      // The PDF must be on Drive too (Larry, 31/12/2026: ORG-28082 had a row and no PDF).
+      var pf = new FormData();
+      pf.append("payload", JSON.stringify({action: "pdfInventory", months: [
+        new Date(flagMonth + "-01T00:00:00").toLocaleString("en-US", {month: "long"}) + " " + flagMonth.substring(0, 4)]}));
+      return fetch(GAS_URL, {method: "POST", body: pf}).then(function(r){ return r.json(); }).then(function(inv){
+        if (!inv || inv.status !== "ok" || !inv.reportNos) throw new Error("Drive not readable");
+        toArchive.forEach(function(r){
+          if (needsPdf(r) && inv.reportNos.indexOf(r.reportNo) < 0 && held[String(r.reportNo)]) {
+            delete held[String(r.reportNo)]; pdfPendingAdd(r.reportNo);
+          }
+        });
+        finishLocalArchive(flagMonth, toArchive, held);
+        retryPdfUploads();
+      });
     })
     .catch(function(e){
       // Could not verify, so delete nothing. The flag is deliberately left
@@ -5657,7 +5671,7 @@ function finishLocalArchive(flagMonth, toArchive, held) {
     flagMonth + " are safely with the office and will be cleared from this " +
     "phone.";
   if (kept.length) {
-    msg += "\n\n\u26a0 " + kept.length + " report(s) have NOT reached the " +
+    msg += "\n\n\u26a0 " + kept.length + " report(s) (or their PDFs) have NOT reached the " +
            "office and will be KEPT here:\n" +
            kept.slice(0, 8).map(function(r){
              return "   " + r.reportNo + "  " + (r.customer || "");
