@@ -3798,7 +3798,8 @@ function uploadPDFtoDrive_(rno,data){
     fetch(GAS_URL,{method:"POST",body:fd})
       .then(function(r){return r.json();})
       .then(function(res){
-        if(!res||res.status!=="ok"){
+        // No url = the office did not file it, even when it says ok (ORG-28082, 31/12/2026).
+        if(!res||res.status!=="ok"||!res.url){
           console.log("PDF upload not confirmed for "+rno+" (will retry):",res);
           return;
         }
@@ -3970,20 +3971,46 @@ function finishReconcile_(rpts,held,months,cur,tech,key){
     allScope.forEach(function(rno){
       if(held[key(rno,rpts[rno].date)]||sent[rno])confirmed[rno]=true;
     });
-    var all=JSON.parse(localStorage.getItem("org_rpts")||"{}"),dropped=0;
-    Object.keys(confirmed).forEach(function(rno){
-      var d=all[rno];
-      if(d&&String(d.date||"").substring(0,7)<cur){delete all[rno];dropped++;}
+    dropEarlierReports_(confirmed,cur);
+    console.log("Report reconcile: finished");
+    if(tech)checkInDevice_(rpts,inScope,confirmed,months,tech,held,key);
+  })();
+}
+/* An earlier-month report leaves the phone only when its PDF is on Drive too (Larry, 31/12/2026:
+   ORG-28082 had its Reports row but no PDF, and this phone held the only full copy). A copy rebuilt
+   from the office sheet has no PDF to wait for. If Drive cannot be read, nothing is cleared. */
+function dropEarlierReports_(confirmed,cur){
+  var all=JSON.parse(localStorage.getItem("org_rpts")||"{}"),months={},need=false;
+  var out=Object.keys(confirmed).filter(function(rno){
+    var d=all[rno];return d&&String(d.date||"").substring(0,7)<cur;});
+  function needsPdf(d){return !!d.signatureData&&!d._fromSheet&&d.signatureData!=="data:synced";}
+  function label(d){var x=new Date(String(d.date).substring(0,10)+"T00:00:00");
+    return isNaN(x)?"":x.toLocaleString("en-US",{month:"long"})+" "+x.getFullYear();}
+  function finish(have){
+    var now=JSON.parse(localStorage.getItem("org_rpts")||"{}"),dropped=0,kept=[];
+    out.forEach(function(rno){
+      var d=now[rno];if(!d)return;
+      if(needsPdf(d)&&!(have&&have[rno])){kept.push(rno);if(have)pdfPendingAdd(rno);return;}
+      delete now[rno];dropped++;
     });
     if(dropped){
-      localStorage.setItem("org_rpts",JSON.stringify(all));
+      localStorage.setItem("org_rpts",JSON.stringify(now));
       console.log("Report reconcile: "+dropped+" earlier-month report(s) confirmed "+
                   "by the office and cleared from this phone");
     }
-    console.log("Report reconcile: finished");
+    if(kept.length)console.log("Report reconcile: kept until the PDF is on Drive: "+kept.join(", "));
     try{rfRpts();}catch(e){}
-    if(tech)checkInDevice_(rpts,inScope,confirmed,months,tech,held,key);
-  })();
+    if(have&&kept.length)retryPdfUploads();
+  }
+  out.forEach(function(rno){if(needsPdf(all[rno])){need=true;var l=label(all[rno]);if(l)months[l]=true;}});
+  if(!need){finish({});return;}
+  var fd=new FormData();
+  fd.append("payload",JSON.stringify({action:"pdfInventory",months:Object.keys(months)}));
+  fetch(GAS_URL,{method:"POST",body:fd}).then(function(r){return r.json();}).then(function(res){
+    if(!res||res.status!=="ok"||!res.reportNos)throw new Error("bad answer");
+    var have={};res.reportNos.forEach(function(x){have[x]=true;});
+    finish(have);
+  }).catch(function(e){console.log("Report reconcile: Drive not readable, signed reports kept:",e.message);finish(null);});
 }
 /* Tell the office how complete this phone is, month by month. Parked reports
    (Save & sign later) are unsigned and unsent, so they count as outstanding -
