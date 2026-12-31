@@ -2915,6 +2915,34 @@ function stLean_(d){try{return (window.ST&&ST.lean&&d&&d.stationCheck)?ST.lean(d
 function stFill_(d,cb){var done=false;function go(x){if(done)return;done=true;cb(x);}
   try{if(window.ST&&ST.fill&&d&&d.stationCheck){ST.fill(d,go);return;}}catch(e){}go(d);}
 
+/* ── QUOTE REQUESTS: kept on the phone until the office confirms (Larry, 31/12/2026) ──
+   ORG-47800: the request was sent once, the send failed and nobody knew. It now waits in
+   org_pending_quotes and is sent again on every load and when the signal returns. */
+var _quoteSending={};
+function quotePend_(){try{return JSON.parse(localStorage.getItem("org_pending_quotes")||"{}")||{};}catch(e){return {};}}
+function quoteQueue_(p){
+  try{var a=quotePend_();a[p.reportNo]=p;localStorage.setItem("org_pending_quotes",JSON.stringify(a));}
+  catch(e){console.log("Quote request not queued:",e.message);}
+  quoteSend_(p);
+}
+function quoteSend_(p){
+  var no=p.reportNo;if(_quoteSending[no])return Promise.resolve();
+  _quoteSending[no]=true;
+  var sent=JSON.stringify(p),fd=new FormData();fd.append("payload",sent);
+  return fetch(GAS_URL,{method:"POST",body:fd}).then(function(r){return r.json();}).then(function(r){
+    if(!r||r.status!=="ok")throw new Error((r&&r.message)||"no confirmation");
+    var a=quotePend_();
+    if(a[no]&&JSON.stringify(a[no])===sent){delete a[no];localStorage.setItem("org_pending_quotes",JSON.stringify(a));}
+    console.log("Quote request confirmed by the office: "+no);
+  }).catch(function(e){console.log("Quote request "+no+" not confirmed (will retry):",e.message);})
+    .then(function(){delete _quoteSending[no];});
+}
+function retryQuotes_(){
+  var a=quotePend_(),step=Promise.resolve();
+  Object.keys(a).forEach(function(no){step=step.then(function(){return quoteSend_(a[no]);});});
+  return step;
+}
+
 /* ── STORAGE ── */
 function saveRpt(d){
   var a=JSON.parse(localStorage.getItem("org_rpts")||"{}");a[d.reportNo]=stLean_(d);
@@ -2946,8 +2974,7 @@ function saveRpt(d){
     var qd2=d.quotations||{items:[]};
     var qi2=Array.isArray(qd2.items)?qd2.items:(Array.isArray(qd2)?qd2:[]);
     if(qi2.length>0){
-      var qfd2=new FormData();
-      qfd2.append("payload",JSON.stringify({
+      quoteQueue_({
         action:"emailQuoteRequest",
         customer:d.customer||"",
         address:d.address||"",
@@ -2958,10 +2985,7 @@ function saveRpt(d){
         quoteEmail:qd2.email||"",
         quoteNotes:qd2.notes||"",
         quoteItems:qi2
-      }));
-      fetch(GAS_URL,{method:"POST",body:qfd2})
-        .then(function(){console.log("Quote request sent to office for "+d.reportNo);})
-        .catch(function(e){console.log("Quote email failed:",e.message);});
+      });
     }
   }catch(e){console.log("Quote trigger error:",e.message);}
   // Email is now sent automatically via savePDF action (PDF attachment)
@@ -5922,6 +5946,8 @@ g("cs").addEventListener("change",function(){
     if(Date.now()-resLoadedAt>120000)loadResidentialCustomers();});});
   setTimeout(retrySyncPending,3000);
   setTimeout(retryPdfUploads,5000);
+  setTimeout(retryQuotes_,6000);     // quote requests the office has not confirmed
+  window.addEventListener("online",function(){setTimeout(retryQuotes_,2000);});
   setTimeout(parkBackupRetry_,7000); // parked reports the office has no backup of yet
   startStockPreview();
   setTimeout(checkStockCount,2500);
